@@ -8,11 +8,11 @@ export type CrcChartKey =
   | "provincesPie"
   | "soussPhonePie"
   | "callResultsArea"
+  | "queueAbandonTimeline"
   | "dailyArea"
   | "monthlyBars"
   | "shiftBars"
   | "peakHours"
-  | "trendLine"
   | "teleopBars"
   | "regionCards";
 
@@ -104,11 +104,11 @@ export const CRC_CHART_KEYS = [
   "provincesPie",
   "soussPhonePie",
   "callResultsArea",
+  "queueAbandonTimeline",
   "dailyArea",
   "monthlyBars",
   "shiftBars",
   "peakHours",
-  "trendLine",
   "teleopBars",
   "regionCards",
 ] as const;

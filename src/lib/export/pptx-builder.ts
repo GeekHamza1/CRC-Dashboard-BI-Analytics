@@ -23,7 +23,6 @@ import type { CrcPptxDashboardSnapshot, CrcPptxExportOptions } from "./crc-pptx-
 import {
   addAreaTotalsChart,
   addHourlyVolumeBarChart,
-  addLineTotalsChart,
   addMonthlyTotalsBarChart,
   addRegionBarChart,
   addRegionDoughnutChart,
@@ -166,7 +165,6 @@ export async function buildAndSaveCrcPptx(
       (dash.charts.statusPie && rows.length > 0) ||
       (dash.tables.pivotResult && pivR.length > 0) ||
       dash.charts.dailyArea ||
-      dash.charts.trendLine ||
       dash.charts.monthlyBars);
 
   if (hasResultsContent) {
@@ -214,20 +212,7 @@ export async function buildAndSaveCrcPptx(
         { x: 0.45, y, w: 6.0, h: 1.85 },
       );
     }
-    if (dash.charts.trendLine && dly.length) {
-      addLineTotalsChart(
-        res,
-        dly.map((d) => String(d.jour)),
-        dly.map((d) => Number(d.total)),
-        {
-          x: dash.charts.dailyArea ? 6.55 : 0.45,
-          y,
-          w: dash.charts.dailyArea ? 6.3 : 12.4,
-          h: 1.85,
-        },
-      );
-    }
-    if (dash.charts.dailyArea || dash.charts.trendLine) y += 1.95;
+    if (dash.charts.dailyArea) y += 1.95;
 
     if (dash.charts.monthlyBars && mon.length) {
       const shorts = REGION_ORDER.map((r) => REGION_SHORT[r]);

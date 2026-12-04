@@ -1,6 +1,11 @@
 import type PptxGenJS from "pptxgenjs";
 
-import { AGGREGATE_VOLUME_BAR, compareResultBuckets, getResultColor, hexForPptx } from "../constants/chart-colors";
+import {
+  AGGREGATE_VOLUME_BAR,
+  compareResultBuckets,
+  getResultColor,
+  hexForPptx,
+} from "../constants/chart-colors";
 import { REGION_COLORS, REGION_ORDER, REGION_SHORT } from "../crc-constants";
 import { numericValue, type PivotRegionRow } from "../crc-export-helpers";
 
@@ -103,30 +108,6 @@ export function addStatusPieChart(
       ...box,
       showLegend: true,
       chartColors: names.map((n) => hexForPptx(getResultColor(n))),
-    },
-  );
-}
-
-export function addLineTotalsChart(
-  slide: PptxGenJS.Slide,
-  dayLabels: string[],
-  totals: number[],
-  box: { x: number; y: number; w: number; h: number },
-) {
-  slide.addChart(
-    "line",
-    [
-      {
-        name: "Total journalier",
-        labels: dayLabels,
-        values: totals,
-      },
-    ],
-    {
-      ...box,
-      lineSize: 2,
-      showLegend: false,
-      chartColors: [hexForPptx(AGGREGATE_VOLUME_BAR)],
     },
   );
 }

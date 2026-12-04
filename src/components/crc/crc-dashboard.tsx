@@ -11,6 +11,8 @@ import {
   CartesianGrid,
   Cell,
   Legend,
+  Line,
+  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -23,12 +25,12 @@ import {
   applyFilters,
   chartSemanticPalette,
   classifyStatus,
-  dailySeries,
   defaultDashboardFilters,
   globalKpis,
   hourlyCallDistribution,
   isEmptyField,
   operatorRanking,
+  queueAbandonTimeline,
   resultDailySeries,
   resultHourlySeries,
   parseQueueSeconds,
@@ -93,6 +95,7 @@ import { exportCrcPowerPoint } from "@/lib/export-pptx";
 
 import type { CrcRow } from "@/lib/crc-types";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { LoadingOverlay } from "@/components/loading-overlay";
 
 function GlassCard({
   title,
@@ -155,11 +158,11 @@ const CHART_LABEL_FR: Record<CrcChartKey, string> = {
   provincesPie: "Provinces par région",
   soussPhonePie: "Appels Souss-Massa",
   callResultsArea: "Évolution des résultats des appels",
+  queueAbandonTimeline: "Appels en file d’attente et abandonnés",
   dailyArea: "Évolution des appels par région",
   monthlyBars: "Nombre d'appels par mois et par région",
   shiftBars: "Répartition shifts horaires",
   peakHours: "Heures de pointe d'appels",
-  trendLine: "Évolution du nombre d'appels par journée",
   teleopBars: "Classement des téléopérateurs",
   regionCards: "Cartes région Drâa / Laâyoune / Souss-Massa/ Inconnu",
 };
@@ -314,6 +317,7 @@ export default function CrcDashboard() {
   const [displaySettingsOpen, setDisplaySettingsOpen] = useState(false);
   const [exportUsesFilters, setExportUsesFilters] = useState(true);
   const [resultTimelineGranularity, setResultTimelineGranularity] = useState<"day" | "hour">("day");
+  const [queueAbandonGranularity, setQueueAbandonGranularity] = useState<"day" | "hour">("day");
 
   const onFile = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -455,9 +459,12 @@ export default function CrcDashboard() {
   return pivotMétierParRégion(scoped);
 }, [filteredRows, metierResultatFilter]);
   const pivotNat = useMemo(() => pivotNatureParRégion(filteredRows), [filteredRows]);
-  const sérieJour = useMemo(() => dailySeries(filteredRows), [filteredRows]);
   const résultatSérieJour = useMemo(() => resultDailySeries(filteredRows), [filteredRows]);
   const résultatSérieHeure = useMemo(() => resultHourlySeries(filteredRows), [filteredRows]);
+  const queueAbandonSeries = useMemo(
+    () => queueAbandonTimeline(filteredRows, queueAbandonGranularity),
+    [filteredRows, queueAbandonGranularity],
+  );
   const téléopRanking = useMemo(() => operatorRanking(filteredRows), [filteredRows]);
 
   const téléOptions = [...new Set(rows.map((r) => r.téléopérateur))].sort((a, b) =>
@@ -866,6 +873,7 @@ const téléBar = téléopRanking.slice(0, 12).map((o) => ({
 
   return (
     <div className="max-w-[1640px] mx-auto px-4 pb-20 pt-10 space-y-8">
+      {busy ? <LoadingOverlay label="Analyse du fichier en cours…" /> : null}
       <header className="flex flex-wrap items-center gap-4 justify-between">
         <div>
           <p className="text-[11px] uppercase tracking-[0.22em] text-sky-600 dark:text-sky-300 font-bold">
@@ -905,12 +913,6 @@ const téléBar = téléopRanking.slice(0, 12).map((o) => ({
             />
             Importer l&apos;export Axilus
           </label>
-          {busy ? (
-            <div className="flex items-center gap-2">
-              <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-900 dark:border-t-slate-50 rounded-full animate-spin" />
-              <span className="text-sm text-slate-500">Analyse workbook…</span>
-            </div>
-          ) : null}
           {sourceLabel ? (
             <span className="text-xs px-4 py-1.5 rounded-full border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 font-mono text-emerald-800 dark:text-emerald-300">
               {sourceLabel}
@@ -1996,6 +1998,81 @@ const téléBar = téléopRanking.slice(0, 12).map((o) => ({
             </div>
           ) : null}
 
+          {reportConfig.charts.queueAbandonTimeline ? (
+            <GlassCard
+              title="Évolution des appels en file d’attente et abandonnés"
+              subtitle={
+                queueAbandonGranularity === "day"
+                  ? "Suivi journalier séparé des appels orientés vers la file d’attente et des appels abandonnés."
+                  : "Suivi horaire séparé des appels orientés vers la file d’attente et des appels abandonnés."
+              }
+              action={
+                <div className="inline-flex rounded-full border border-slate-300 bg-white/80 p-1 shadow-sm dark:border-slate-700 dark:bg-slate-950/80">
+                  {(["day", "hour"] as const).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setQueueAbandonGranularity(value)}
+                      className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                        queueAbandonGranularity === value
+                          ? "bg-sky-600 text-white shadow-sm"
+                          : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100"
+                      }`}
+                    >
+                      {value === "day" ? "Par jour" : "Par heure"}
+                    </button>
+                  ))}
+                </div>
+              }
+            >
+              <div className="grid grid-cols-1 gap-6">
+                {[
+                  {
+                    title: "Appels en file d’attente",
+                    dataKey: "File d’attente",
+                    color: palette.series[1],
+                  },
+                  {
+                    title: "Appels abandonnés",
+                    dataKey: "Appels abandonnés",
+                    color: getResultColor("Appels abandonnés"),
+                  },
+                ].map(({ title, dataKey, color }) => (
+                  <div key={dataKey}>
+                    <h4 className="mb-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
+                      {title}
+                    </h4>
+                    <div className="h-[280px]">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={queueAbandonSeries}>
+                          <CartesianGrid stroke={palette.grid} strokeDasharray="4 8" vertical={false} />
+                          <XAxis
+                            dataKey={queueAbandonGranularity === "day" ? "jour" : "hour"}
+                            tick={{ fill: palette.muted, fontSize: 10 }}
+                            interval="preserveStartEnd"
+                            minTickGap={6}
+                            height={40}
+                          />
+                          <YAxis tick={{ fill: palette.muted }} />
+                          {chartTooltip}
+                          <Line
+                            type="monotone"
+                            dataKey={dataKey}
+                            name={dataKey}
+                            stroke={color}
+                            strokeWidth={3}
+                            dot={{ r: 2 }}
+                            activeDot={{ r: 5 }}
+                          />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </GlassCard>
+          ) : null}
+
           {reportConfig.charts.peakHours ? (
             <GlassCard title="Heures de pointe d'appels" subtitle="Volume d'appels par heure de la journée">
               <div className="h-[340px]">
@@ -2070,29 +2147,6 @@ const téléBar = téléopRanking.slice(0, 12).map((o) => ({
                         strokeWidth={2}
                       />
                     ))}
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            </GlassCard>
-          ) : null}
-
-          {reportConfig.charts.trendLine ? (
-            <GlassCard title="Évolution du nombre d&apos;appels par journée" subtitle="Vue d&apos;ensemble du volume total d&apos;appels par jour.">
-              <div className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={sérieJour}>
-                    <CartesianGrid stroke={palette.grid} strokeDasharray="3 8" vertical={false} />
-                    <XAxis dataKey="jour" tick={{ fill: palette.muted, fontSize: 10 }} hide={sérieJour.length > 28} />
-                    <YAxis tick={{ fill: palette.muted }} />
-                    {chartTooltip}
-                    <Area
-                      type="stepAfter"
-                      dataKey="total"
-                      stroke={AGGREGATE_VOLUME_BAR}
-                      strokeWidth={2}
-                      fillOpacity={0.22}
-                      fill={AGGREGATE_VOLUME_BAR}
-                    />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>

@@ -41,7 +41,7 @@ export function buildCrcPptxWidgetPlan(snapshot: CrcPptxDashboardSnapshot): CrcP
   }
 
   if (d.exportPptx.results) {
-    const chartKeys: CrcChartKey[] = (["statusPie", "dailyArea", "trendLine", "monthlyBars"] as const).filter(
+    const chartKeys: CrcChartKey[] = (["statusPie", "dailyArea", "monthlyBars"] as const).filter(
       (k) => d.charts[k],
     );
     plan.push({

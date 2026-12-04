@@ -420,6 +420,44 @@ export function resultHourlySeries(rows: CrcRow[]) {
   return buckets;
 }
 
+export function queueAbandonTimeline(rows: CrcRow[], granularity: "day" | "hour") {
+  type Bucket = {
+    jour?: string;
+    hour?: string;
+    "File d’attente": number;
+    "Appels abandonnés": number;
+  };
+  const createBucket = (label: string, key: "jour" | "hour"): Bucket => ({
+    ...(key === "jour" ? { jour: label } : { hour: label }),
+    "File d’attente": 0,
+    "Appels abandonnés": 0,
+  });
+
+  if (granularity === "hour") {
+    const buckets = Array.from({ length: 24 }, (_, hour) =>
+      createBucket(`${String(hour).padStart(2, "0")}h`, "hour"),
+    );
+    rows.forEach((row) => {
+      if (!row.date) return;
+      const bucket = buckets[row.date.getHours()];
+      if (rowHasQueueWait(row)) bucket["File d’attente"] += 1;
+      if (classifyStatus(row.résultat) === "abandon") bucket["Appels abandonnés"] += 1;
+    });
+    return buckets;
+  }
+
+  const buckets = new Map<string, Bucket>();
+  rows.forEach((row) => {
+    if (!row.date) return;
+    const key = ymd(row.date);
+    const bucket = buckets.get(key) ?? createBucket(key, "jour");
+    if (rowHasQueueWait(row)) bucket["File d’attente"] += 1;
+    if (classifyStatus(row.résultat) === "abandon") bucket["Appels abandonnés"] += 1;
+    buckets.set(key, bucket);
+  });
+  return [...buckets.keys()].sort().map((key) => buckets.get(key)!);
+}
+
 const MONTH_INDEX_FR: Record<string, number> = {
   janvier: 0,
   février: 1,
