@@ -312,6 +312,7 @@ export default function CrcDashboard() {
   const [sourceLabel, setSourceLabel] = useState("");
   const [headerDateLabel, setHeaderDateLabel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
   const [filters, setFilters] = useState<DashboardFilters>(defaultDashboardFilters());
   const [configOpen, setConfigOpen] = useState(false);
   const [displaySettingsOpen, setDisplaySettingsOpen] = useState(false);
@@ -320,13 +321,15 @@ export default function CrcDashboard() {
   const [queueAbandonGranularity, setQueueAbandonGranularity] = useState<"day" | "hour">("day");
 
   const onFile = async (files: FileList | null) => {
-    if (!files?.length) return;
+    const file = files?.[0];
+    if (!file) return;
     setBusy(true);
+    setImportError(null);
     try {
-      const parsed = await parseImportedFile(files[0]);
+      const parsed = await parseImportedFile(file);
       setRows(parsed.rows);
       setHeaderDateLabel(parsed.headerDateLabel ?? null);
-      setSourceLabel(files[0].name);
+      setSourceLabel(file.name);
       const ops = [...new Set(parsed.rows.map((r) => r.téléopérateur))].sort((a, b) =>
         a.localeCompare(b, "fr"),
       );
@@ -359,6 +362,12 @@ export default function CrcDashboard() {
         dateTo,
       });
       setColumnVisibility(defaultCrcColumnVisibility());
+    } catch (error) {
+      setImportError(
+        error instanceof Error
+          ? error.message
+          : "Impossible de lire ce fichier. Vérifiez son format et réessayez.",
+      );
     } finally {
       setBusy(false);
     }
@@ -909,7 +918,10 @@ const téléBar = téléopRanking.slice(0, 12).map((o) => ({
               type="file"
               accept=".csv,.xls,.xlsx"
               className="hidden"
-              onChange={(e) => void onFile(e.target.files)}
+              onChange={(e) => {
+                void onFile(e.currentTarget.files);
+                e.currentTarget.value = "";
+              }}
             />
             Importer l&apos;export Axilus
           </label>
@@ -928,6 +940,14 @@ const téléBar = téléopRanking.slice(0, 12).map((o) => ({
             </button>
           </div>
         </div>
+        {importError ? (
+          <p
+            role="alert"
+            className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+          >
+            {importError}
+          </p>
+        ) : null}
       </GlassCard>
 
       {configOpen ? (

@@ -531,6 +531,41 @@ export function parseAxilusCsvText(text: string, name = ""): ParseResult {
 export async function parseImportedFile(file: File): Promise<ParseResult> {
   const buf = await file.arrayBuffer();
   const lower = file.name.toLowerCase();
-  if (lower.endsWith(".csv")) return parseAxilusCsvText(decodeCsvBuffer(buf), file.name);
-  return parseAxilusBuffer(buf, file.name);
+  let parsed: ParseResult;
+
+  if (lower.endsWith(".csv")) {
+    parsed = parseAxilusCsvText(decodeCsvBuffer(buf), file.name);
+  } else if (lower.endsWith(".xls") || lower.endsWith(".xlsx")) {
+    parsed = parseAxilusBuffer(buf, file.name);
+  } else {
+    throw new Error("Format de fichier non pris en charge. Importez un fichier CSV, XLS ou XLSX.");
+  }
+
+  const mappedHeaders = new Set(
+    parsed.debug.normalizedHeaders
+      .map((header) => header.normalizedKey)
+      .filter((key) => key !== "—"),
+  );
+  const hasDate = mappedHeaders.has("date");
+  const hasOperationalField = [
+    "téléopérateur",
+    "résultat",
+    "regions",
+    "metier",
+    "natureRéclamation",
+  ].some((field) => mappedHeaders.has(field));
+
+  if (mappedHeaders.size < 3 || !hasDate || !hasOperationalField) {
+    throw new Error(
+      "Ce fichier ne semble pas être un export Axilus. Vérifiez le fichier et réessayez.",
+    );
+  }
+
+  if (parsed.debug.validRows === 0) {
+    throw new Error(
+      "Aucune ligne exploitable n’a été trouvée. Vérifiez les dates et les champs opérationnels du fichier.",
+    );
+  }
+
+  return parsed;
 }
