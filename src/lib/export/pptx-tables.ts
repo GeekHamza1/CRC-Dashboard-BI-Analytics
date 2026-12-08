@@ -7,8 +7,8 @@ import {
   hexForPptx,
 } from "../constants/chart-colors";
 import { REGION_COLORS, REGION_ORDER, REGION_SHORT } from "../crc-constants";
-import type { PivotRegionRow } from "../crc-export-helpers";
-import { formatRawCellForExport, numericValue } from "../crc-export-helpers";
+import type { OperatorRankRow, PivotRegionRow } from "../crc-export-helpers";
+import { formatRawCellForExport, formatTeleOpMetric, numericValue } from "../crc-export-helpers";
 import type { RawColumnKey } from "../crc-report-config";
 import type { CrcRow } from "../crc-types";
 
@@ -81,13 +81,7 @@ export function addPivotTable(
 }
 
 export function teleopTableRows(
-  ops: {
-    name: string;
-    volume: number;
-    appelsDécrochésInterrompus: number;
-    informés: number;
-    tickets: number;
-  }[],
+  ops: OperatorRankRow[],
   metricKeys: string[],
 ) {
   const short: Record<string, string> = {
@@ -95,12 +89,16 @@ export function teleopTableRows(
     appelsDécrochésInterrompus: "Décrochés",
     informés: "Informés",
     tickets: "Tickets",
+    tempsTraitementMoyen: "Temps moyen traitement",
+    tempsAppelMoyen: "Temps moyen appel",
   };
   const teleColor: Record<string, string> = {
     volume: AGGREGATE_VOLUME_BAR,
     appelsDécrochésInterrompus: RESULT_COLORS["Appels décrochés interrompus"],
     informés: RESULT_COLORS["Clients informés"],
     tickets: RESULT_COLORS["Tickets transmis"],
+    tempsTraitementMoyen: "#0EA5E9",
+    tempsAppelMoyen: "#8B5CF6",
   };
 
   const head: PptxGenJS.TableCell[] = [
@@ -114,7 +112,7 @@ export function teleopTableRows(
   const body = ops.map((o) => [
     { text: o.name },
     ...metricKeys.map((key) => ({
-      text: String(numericValue(o, key)),
+      text: String(formatTeleOpMetric(o, key)),
       options: { color: hexForPptx(teleColor[key] ?? "#64748b") },
     })),
   ]);

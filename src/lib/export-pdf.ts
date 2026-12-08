@@ -22,7 +22,7 @@ import {
 } from "./constants/chart-colors";
 import { REGION_COLORS, REGION_ORDER, REGION_SHORT } from "./crc-constants";
 import type { CrcExportColumnVisibility } from "./crc-export-helpers";
-import { activeRegionShorts, activeTeleOpKeys, numericValue } from "./crc-export-helpers";
+import { activeRegionShorts, activeTeleOpKeys, formatTeleOpMetric, numericValue } from "./crc-export-helpers";
 import type { CrcReportConfig } from "./crc-report-config";
 import { mergeExportPdf } from "./crc-report-config";
 import type { CrcRow } from "./crc-types";
@@ -430,6 +430,8 @@ export async function exportCrcPdf(
           appelsDécrochésInterrompus: "Appels décrochés interrompus",
           informés: "Clients informés",
           tickets: "Tickets transmis",
+          tempsTraitementMoyen: "Temps moyen de traitement",
+          tempsAppelMoyen: "Temps moyen d’appel",
         };
         return labels[key] ?? key;
       }),
@@ -442,6 +444,8 @@ export async function exportCrcPdf(
           appelsDécrochésInterrompus: RESULT_COLORS["Appels décrochés interrompus"],
           informés: RESULT_COLORS["Clients informés"],
           tickets: RESULT_COLORS["Tickets transmis"],
+          tempsTraitementMoyen: "#0EA5E9",
+          tempsAppelMoyen: "#8B5CF6",
         };
         return m[key] ?? null;
       }),
@@ -450,7 +454,7 @@ export async function exportCrcPdf(
       head: [teleHead],
       body: ops.map((o) => [
         o.name,
-        ...teleKeys.map((key) => String(numericValue(o, key))),
+        ...teleKeys.map((key) => String(formatTeleOpMetric(o, key))),
       ]),
       startY: 96,
       styles: { fontSize: 8 },

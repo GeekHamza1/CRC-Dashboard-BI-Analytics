@@ -1,4 +1,5 @@
 import { REGION_ORDER, REGION_SHORT } from "./crc-constants";
+import { formatDurationSeconds } from "./crc-analytics";
 import type { RawColumnKey } from "./crc-report-config";
 import type { CrcRow } from "./crc-types";
 
@@ -9,6 +10,8 @@ export type OperatorRankRow = {
   appelsDécrochésInterrompus: number;
   informés: number;
   tickets: number;
+  tempsTraitementMoyen: number | null;
+  tempsAppelMoyen: number | null;
 };
 
 /** Re-export shape from analytics — avoid circular import by defining minimal type */
@@ -19,7 +22,14 @@ export type PivotRegionRow = {
   [regionShort: string]: string | number | undefined;
 };
 
-const TELE_KEYS = ["volume", "appelsDécrochésInterrompus", "informés", "tickets"] as const;
+const TELE_KEYS = [
+  "volume",
+  "appelsDécrochésInterrompus",
+  "informés",
+  "tickets",
+  "tempsTraitementMoyen",
+  "tempsAppelMoyen",
+] as const;
 export type TeleOpMetricKey = (typeof TELE_KEYS)[number];
 
 export const TELEOP_COLUMN_DEFS: { key: TeleOpMetricKey | "name"; label: string }[] = [
@@ -28,6 +38,8 @@ export const TELEOP_COLUMN_DEFS: { key: TeleOpMetricKey | "name"; label: string 
   { key: "appelsDécrochésInterrompus", label: "Appels décrochés interrompus" },
   { key: "informés", label: "Clients informés" },
   { key: "tickets", label: "Tickets transmis" },
+  { key: "tempsTraitementMoyen", label: "Temps moyen de traitement" },
+  { key: "tempsAppelMoyen", label: "Temps moyen d’appel" },
 ];
 
 export type RegionPivotId = "pivotResult" | "pivotMetier" | "pivotNature";
@@ -101,8 +113,19 @@ export function filterOperatorRow(
     else if (k === "volume") out[k] = o.volume;
     else if (k === "informés") out[k] = o.informés;
     else if (k === "tickets") out[k] = o.tickets;
+    else if (k === "tempsTraitementMoyen") out[k] = o.tempsTraitementMoyen ?? 0;
+    else if (k === "tempsAppelMoyen") out[k] = o.tempsAppelMoyen ?? 0;
   }
   return out;
+}
+
+export function formatTeleOpMetric(o: OperatorRankRow, key: string): string | number {
+  if (key === "tempsTraitementMoyen" || key === "tempsAppelMoyen") {
+    const value = o[key];
+    return value == null ? "—" : formatDurationSeconds(value);
+  }
+  const value = o[key as keyof OperatorRankRow];
+  return typeof value === "number" ? value : "—";
 }
 
 /** Valeurs texte pour exports tableaux (Excel / PDF / PPTX) — aligné sur la grille dashboard. */

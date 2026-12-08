@@ -21,7 +21,7 @@ import {
 
 import { AGGREGATE_VOLUME_BAR, RESULT_COLORS } from "@/lib/constants/chart-colors";
 import type { OperatorRankRow, TeleOpMetricKey } from "@/lib/crc-export-helpers";
-import { activeTeleOpKeys } from "@/lib/crc-export-helpers";
+import { activeTeleOpKeys, formatTeleOpMetric } from "@/lib/crc-export-helpers";
 import { captureElementPng, exportTeleOpExcel, exportTeleOpPdf, exportTeleOpPptx } from "@/lib/crc-export-engine";
 
 import type { PivotChartKind } from "./crc-region-pivot-widget";
@@ -31,6 +31,8 @@ const METRIC_LABEL: Record<TeleOpMetricKey, string> = {
   appelsDécrochésInterrompus: "Appels décrochés interrompus",
   informés: "Clients informés",
   tickets: "Tickets transmis",
+  tempsTraitementMoyen: "Temps moyen de traitement",
+  tempsAppelMoyen: "Temps moyen d’appel",
 };
 
 const METRIC_COLOR: Record<TeleOpMetricKey, string> = {
@@ -38,6 +40,8 @@ const METRIC_COLOR: Record<TeleOpMetricKey, string> = {
   appelsDécrochésInterrompus: RESULT_COLORS["Appels décrochés interrompus"],
   informés: RESULT_COLORS["Clients informés"],
   tickets: RESULT_COLORS["Tickets transmis"],
+  tempsTraitementMoyen: "#0EA5E9",
+  tempsAppelMoyen: "#8B5CF6",
 };
 
 function GlassShell({
@@ -113,7 +117,14 @@ export function CrcTeleopStatsWidget(props: {
     }));
   }, [rows, keys]);
 
-  const metricKeysList = (["volume", "appelsDécrochésInterrompus", "informés", "tickets"] as const);
+  const metricKeysList = [
+    "volume",
+    "appelsDécrochésInterrompus",
+    "informés",
+    "tickets",
+    "tempsTraitementMoyen",
+    "tempsAppelMoyen",
+  ] as const;
 
   const toolbar = (
     <div className="flex flex-wrap items-center gap-2 mb-4 pb-3 border-b border-slate-200/70 dark:border-slate-700/60">
@@ -289,7 +300,7 @@ export function CrcTeleopStatsWidget(props: {
         }}
         className="overflow-x-auto rounded-2xl border border-slate-200/70 dark:border-slate-700/80"
       >
-        <table className="crc min-w-[880px] w-full text-xs sm:text-sm">
+        <table className="crc min-w-[1120px] w-full text-xs sm:text-sm">
           <thead className="bg-slate-900 text-white dark:bg-slate-950 sticky top-0 z-10 shadow">
             <tr>
               <th className="px-3 py-2 text-left font-semibold">Téléopérateur</th>
@@ -313,9 +324,7 @@ export function CrcTeleopStatsWidget(props: {
                     className="px-3 py-1.5 text-center tabular-nums font-semibold"
                     style={{ color: METRIC_COLOR[k] }}
                   >
-                    {typeof o[k as keyof OperatorRankRow] === "number"
-                      ? (o[k as keyof OperatorRankRow] as number)
-                      : 0}
+                    {formatTeleOpMetric(o, k)}
                   </td>
                 ))}
               </tr>

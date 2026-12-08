@@ -31,6 +31,8 @@ export interface CrcRow {
   tempsAttente: string;
   tempsAttenteIvr: string;
   tempsAttenteQueue: string;
+  traitementDuree: string;
+  appelDuree: string;
   téléopérateurNote: string;
   téléphone: string;
   phoneLinesSource: string;

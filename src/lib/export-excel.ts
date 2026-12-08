@@ -1,6 +1,6 @@
 import * as XLSX from "xlsx";
 import type { CrcExportColumnVisibility } from "./crc-export-helpers";
-import { activeRegionShorts, activeTeleOpKeys, numericValue } from "./crc-export-helpers";
+import { activeRegionShorts, activeTeleOpKeys, formatTeleOpMetric, numericValue } from "./crc-export-helpers";
 import type { CrcReportConfig } from "./crc-report-config";
 import { mergeExportExcelSheets } from "./crc-report-config";
 import {
@@ -129,7 +129,7 @@ export function exportCrcExcel(
     const ops = operatorRanking(rows);
     const slim = ops.map((o) => {
       const r: Record<string, string | number> = { Téléopérateur: o.name };
-      for (const k of teleK) r[k] = numericValue(o, k);
+      for (const k of teleK) r[k] = formatTeleOpMetric(o, k);
       return r;
     });
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(slim), "Classement des téléopérateurs");

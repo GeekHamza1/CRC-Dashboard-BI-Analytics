@@ -17,7 +17,13 @@ import type { RawColumnKey } from "./crc-report-config";
 import type { CrcRow } from "./crc-types";
 import { regionSlice } from "./crc-analytics";
 import type { CanonicalRegion } from "./crc-constants";
-import { formatRawCellForExport, numericValue, type OperatorRankRow, type PivotRegionRow } from "./crc-export-helpers";
+import {
+  formatRawCellForExport,
+  formatTeleOpMetric,
+  numericValue,
+  type OperatorRankRow,
+  type PivotRegionRow,
+} from "./crc-export-helpers";
 import { addResultDistributionBarChart } from "./export/pptx-charts";
 
 function sanitizeBase(s: string) {
@@ -173,13 +179,15 @@ export function exportTeleOpExcel(ops: OperatorRankRow[], metricKeys: string[], 
     { key: "appelsDécrochésInterrompus", label: "Appels décrochés interrompus" },
     { key: "informés", label: "Clients informés" },
     { key: "tickets", label: "Tickets transmis" },
+    { key: "tempsTraitementMoyen", label: "Temps moyen de traitement" },
+    { key: "tempsAppelMoyen", label: "Temps moyen d’appel" },
   ];
   const cols = defs.filter((d) => d.key === "name" || metricKeys.includes(d.key));
   const wb = XLSX.utils.book_new();
   const json = ops.map((o) => {
     const r: Record<string, string | number> = {};
     for (const c of cols) {
-      r[c.label] = (o as Record<string, string | number>)[c.key];
+      r[c.label] = formatTeleOpMetric(o, c.key);
     }
     return r;
   });
@@ -204,7 +212,7 @@ export async function exportTeleOpPdf(ops: OperatorRankRow[], metricKeys: string
   const head = ["Téléopérateur", ...metricKeys.map((k) => labelForTeleKey(k))];
   const body = ops.map((o) => [
     o.name,
-    ...metricKeys.map((k) => String(numericValue(o, k))),
+    ...metricKeys.map((k) => String(formatTeleOpMetric(o, k))),
   ]);
 
   autoTable(doc, {
@@ -231,6 +239,8 @@ function labelForTeleKey(k: string) {
     appelsDécrochésInterrompus: "Appels décrochés interrompus",
     informés: "Clients informés",
     tickets: "Tickets transmis",
+    tempsTraitementMoyen: "Temps moyen de traitement",
+    tempsAppelMoyen: "Temps moyen d’appel",
   };
   return m[k] ?? k;
 }
@@ -241,6 +251,8 @@ function colorForTeleKey(k: string) {
     appelsDécrochésInterrompus: RESULT_COLORS["Appels décrochés interrompus"],
     informés: RESULT_COLORS["Clients informés"],
     tickets: RESULT_COLORS["Tickets transmis"],
+    tempsTraitementMoyen: "#0EA5E9",
+    tempsAppelMoyen: "#8B5CF6",
   };
   return m[k];
 }
@@ -271,7 +283,7 @@ export async function exportTeleOpPptx(ops: OperatorRankRow[], metricKeys: strin
     ...metricKeys.map((k) => {
       const hex = (colorForTeleKey(k) ?? "#334155").replace("#", "");
       return {
-        text: String(numericValue(o, k)),
+        text: String(formatTeleOpMetric(o, k)),
         options: { color: hex },
       };
     }),

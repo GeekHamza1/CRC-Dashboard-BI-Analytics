@@ -149,6 +149,25 @@ export function formatDurationSeconds(totalSeconds: number): string {
   return `${hh}:${mm}:${ss}`;
 }
 
+export function parseDurationSeconds(value: string | null | undefined): number | null {
+  if (value == null) return null;
+  const raw = String(value).trim().replace(/\s+/g, "");
+  if (!raw) return null;
+
+  const parts = raw.split(":");
+  if (parts.length === 2 || parts.length === 3) {
+    const numbers = parts.map(Number);
+    if (numbers.some((part) => !Number.isFinite(part) || part < 0)) return null;
+    return numbers.length === 2
+      ? numbers[0] * 60 + numbers[1]
+      : numbers[0] * 3600 + numbers[1] * 60 + numbers[2];
+  }
+
+  const numeric = Number(raw.replace(",", "."));
+  if (!Number.isFinite(numeric) || numeric < 0) return null;
+  return Number.isInteger(numeric) ? numeric : numeric * 86400;
+}
+
 export interface ShiftResultBucket extends Record<string, number | string> {
   label: string;
   count: number;
@@ -558,6 +577,14 @@ export function operatorRanking(rows: CrcRow[]) {
       ).length;
       const informés = scoped.filter((r) => classifyStatus(r.résultat) === "client_informe").length;
       const tickets = scoped.filter((r) => classifyStatus(r.résultat) === "ticket_transmis").length;
+      const averageDuration = (values: string[]) => {
+        const durations = values
+          .map(parseDurationSeconds)
+          .filter((duration): duration is number => duration !== null);
+        return durations.length
+          ? durations.reduce((sum, duration) => sum + duration, 0) / durations.length
+          : null;
+      };
       return {
         name,
         volume,
@@ -565,6 +592,8 @@ export function operatorRanking(rows: CrcRow[]) {
         appelsDécrochésInterrompus,
         informés,
         tickets,
+        tempsTraitementMoyen: averageDuration(scoped.map((r) => r.traitementDuree)),
+        tempsAppelMoyen: averageDuration(scoped.map((r) => r.appelDuree)),
       };
     });
 }

@@ -25,6 +25,8 @@ type RowField =
   | "tempsAttente"
   | "tempsAttenteIvr"
   | "tempsAttenteQueue"
+  | "traitementDuree"
+  | "appelDuree"
   | "téléopérateurNote"
   | "téléphone"
   | "phoneLinesSource"
@@ -67,6 +69,8 @@ const FIELD_SYNONYMS: { field: RowField; match: RegExp[] }[] = [
       /^temps\s*d['']attente\s*\(?queue\)?$/i,
     ],
   },
+  { field: "traitementDuree", match: [/^traitement\s*\/?\s*durée$/i, /^traitement\s*\/?\s*duree$/i] },
+  { field: "appelDuree", match: [/^appel\s*\/?\s*durée$/i, /^appel\s*\/?\s*duree$/i] },
   {
     field: "téléopérateurNote",
     match: [
@@ -385,6 +389,8 @@ export function parseWorkbook(wb: XLSX.WorkBook, fileHintName = ""): ParseResult
       tempsAttente: "",
       tempsAttenteIvr: "",
       tempsAttenteQueue: "",
+      traitementDuree: "",
+      appelDuree: "",
       téléopérateurNote: "",
       téléphone: "",
       adresse: "",
@@ -454,6 +460,8 @@ rawDateText: stringifyCell(rawDateCell ?? ""),
       tempsAttente: emptyFallback(rec.tempsAttente, false),
       tempsAttenteIvr: emptyFallback(rec.tempsAttenteIvr, false),
       tempsAttenteQueue: emptyFallback(rec.tempsAttenteQueue, false),
+      traitementDuree: rec.traitementDuree,
+      appelDuree: rec.appelDuree,
       téléopérateurNote: emptyFallback(rec.téléopérateurNote, false),
       téléphone: emptyFallback(rec.téléphone, false),
       phoneLinesSource: emptyFallback(rec.phoneLinesSource, false),
