@@ -135,6 +135,29 @@ const FIELD_SYNONYMS: { field: RowField; match: RegExp[] }[] = [
   },
 ];
 
+const SATISFACTION_HEADER_MARKERS = [
+  "facilite de contact",
+  "joindre facilement le crc",
+  "qualite accueil",
+  "qualite de l accueil",
+  "evaluez vous l accueil",
+  "combien d appels avez vous du passer",
+  "tentatives d appel",
+  "si plus de 1 appel pourquoi",
+  "numero de reclamation",
+  "reference de suivi",
+  "delai previsionnel",
+  "clarte des explications",
+  "clairement explique les suites",
+  "note globale sur 10",
+  "quelle note globale",
+  "resolution de la reclamation",
+  "votre reclamation a t elle ete resolue",
+  "satisfaction du delai de resolution",
+  "si resolue etes vous satisfait du delai",
+];
+const MIN_SATISFACTION_HEADERS = 2;
+
 export function displayLabel(header: string): string {
   let s = header.trim();
   if (s.startsWith("Page3/")) s = s.slice(6);
@@ -185,6 +208,22 @@ function buildHeaderMap(headers: string[]): Map<number, RowField | null> {
     map.set(i, matchField(h));
   });
   return map;
+}
+
+function countSatisfactionHeaders(headers: string[]): number {
+  const matchedHeaders = new Set<string>();
+  headers.forEach((header) => {
+    const normalized = header
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+    if (SATISFACTION_HEADER_MARKERS.some((marker) => normalized.includes(marker))) {
+      matchedHeaders.add(normalized);
+    }
+  });
+  return matchedHeaders.size;
 }
 
 function parseFlexibleDate(cell: RawCell): Date | null {
@@ -546,6 +585,11 @@ export async function parseImportedFile(file: File): Promise<ParseResult> {
       .map((header) => header.normalizedKey)
       .filter((key) => key !== "—"),
   );
+  if (countSatisfactionHeaders(parsed.debug.detectedHeaders) >= MIN_SATISFACTION_HEADERS) {
+    throw new Error(
+      "Ce fichier semble être une enquête de satisfaction et ne peut pas être importé dans le tableau de bord CRC. Utilisez le tableau de bord « Enquête de satisfaction ».",
+    );
+  }
   const hasDate = mappedHeaders.has("date");
   const hasOperationalField = [
     "téléopérateur",

@@ -39,6 +39,21 @@ export interface SatisfactionParseResult {
 
 type SatisfactionField = keyof SatisfactionRow;
 
+const SATISFACTION_QUESTION_FIELDS = new Set<SatisfactionField>([
+  "contactEase",
+  "welcomeQuality",
+  "attemptCount",
+  "attemptReason",
+  "receivedReference",
+  "expectedDelay",
+  "clarity",
+  "suggestion",
+  "overallScore",
+  "resolution",
+  "delaySatisfaction",
+]);
+const MIN_QUESTION_FIELDS = 3;
+
 const FIELD_LABELS: Record<SatisfactionField, string[]> = {
   phone: ["header telephone", "telephone"],
   name: ["header nom", "nom"],
@@ -78,7 +93,7 @@ const FIELD_LABELS: Record<SatisfactionField, string[]> = {
     "combien dappels avez vous du passer pour que votre demande soit prise en compte",
   ],
   direction: ["direction provinciale"],
-  metier: ["metier", "profession", "page1 combobox2"],
+  metier: ["metier", "profession", "page1 Métier"],
   expectedDelay: [
     "delai previsionnel",
     "avez vous ete informe du delai previsionnel estime de traitement",
@@ -162,19 +177,22 @@ function stringifyCell(value: unknown): string {
 
 function findHeaderRow(grid: unknown[][]): number {
   let bestIndex = -1;
-  let bestMatches = 0;
+  let bestQuestionMatches = 0;
   for (let index = 0; index < Math.min(grid.length, 30); index += 1) {
     const matches = new Set(
       (grid[index] ?? [])
         .map(fieldForHeader)
         .filter((field): field is SatisfactionField => field !== null),
     );
-    if (matches.size > bestMatches) {
-      bestMatches = matches.size;
+    const questionMatches = [...matches].filter((field) =>
+      SATISFACTION_QUESTION_FIELDS.has(field),
+    ).length;
+    if (questionMatches > bestQuestionMatches) {
+      bestQuestionMatches = questionMatches;
       bestIndex = index;
     }
   }
-  return bestMatches >= 2 ? bestIndex : -1;
+  return bestQuestionMatches >= MIN_QUESTION_FIELDS ? bestIndex : -1;
 }
 
 function rowsFromSheet(sheet: XLSX.WorkSheet) {
@@ -247,7 +265,7 @@ function parseWorkbook(workbook: XLSX.WorkBook): SatisfactionParseResult {
   }
 
   throw new Error(
-    "Les colonnes de l’enquête de satisfaction n’ont pas été reconnues. Vérifiez que le fichier contient des en-têtes comme Date, Téléopérateur, Facilité de contact ou Qualité de l’accueil.",
+    "Ce fichier ne semble pas correspondre à l’enquête de satisfaction. Vérifiez qu’il contient au moins trois colonnes de questions, comme Facilité de contact, Qualité de l’accueil ou Résolution de la réclamation.",
   );
 }
 
