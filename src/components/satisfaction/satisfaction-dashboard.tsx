@@ -1,0 +1,530 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { LoadingOverlay } from "@/components/loading-overlay";
+import {
+  parseSatisfactionFile,
+  type SatisfactionRow,
+} from "@/lib/satisfaction-parser";
+
+const CHART_COLORS = ["#0ea5e9", "#6366f1", "#14b8a6", "#f59e0b", "#f43f5e", "#8b5cf6"];
+
+function Panel({
+  title,
+  subtitle,
+  children,
+  className,
+}: {
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={`glass-panel min-w-0 p-5 sm:p-6 ${className ?? ""}`}>
+      <div className="mb-4">
+        <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-50">
+          {title}
+        </h2>
+        {subtitle ? (
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{subtitle}</p>
+        ) : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+type BreakdownKey =
+  | "contactEase"
+  | "welcomeQuality"
+  | "clarity"
+  | "resolution"
+  | "delaySatisfaction"
+  | "attemptCount"
+  | "attemptReason"
+  | "expectedDelay";
+
+function getBreakdown(rows: SatisfactionRow[], key: BreakdownKey) {
+  const counts = new Map<string, number>();
+  rows.forEach((row) => {
+    const answer = row[key].trim();
+    if (answer) counts.set(answer, (counts.get(answer) ?? 0) + 1);
+  });
+  return [...counts.entries()]
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 8);
+}
+
+function parseScore(value: string): number | null {
+  const match = value.trim().match(/^(\d{1,2}(?:[.,]\d+)?)\s*(?:\/\s*10)?$/);
+  if (!match) return null;
+  const score = Number(match[1].replace(",", "."));
+  return score >= 0 && score <= 10 ? score : null;
+}
+
+function parseDurationSeconds(value: string): number | null {
+  const text = value.trim();
+  if (!text) return null;
+  const parts = text.match(/^(\d+):(\d{1,2})(?::(\d{1,2}(?:[.,]\d+)?))?$/);
+  if (parts) {
+    const first = Number(parts[1]);
+    const second = Number(parts[2]);
+    const third = parts[3] ? Number(parts[3].replace(",", ".")) : null;
+    return third === null ? first * 60 + second : first * 3600 + second * 60 + third;
+  }
+  const numeric = Number(text.replace(",", "."));
+  if (!Number.isFinite(numeric) || numeric < 0) return null;
+  return numeric > 0 && numeric < 1 ? numeric * 86400 : numeric;
+}
+
+function average(values: number[]): number | null {
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+}
+
+function formatDuration(seconds: number | null): string {
+  if (seconds === null) return "—";
+  const rounded = Math.round(seconds);
+  const hours = Math.floor(rounded / 3600);
+  const minutes = Math.floor((rounded % 3600) / 60);
+  const remainder = rounded % 60;
+  return hours
+    ? `${hours} h ${String(minutes).padStart(2, "0")} min`
+    : `${minutes} min ${String(remainder).padStart(2, "0")} s`;
+}
+
+function getScoreBreakdown(rows: SatisfactionRow[]) {
+  const counts = new Map<number, number>();
+  rows.forEach((row) => {
+    const score = parseScore(row.overallScore);
+    if (score !== null) counts.set(score, (counts.get(score) ?? 0) + 1);
+  });
+  return [...counts.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([score, value]) => ({ name: String(score), value }));
+}
+
+function getTopDirections(rows: SatisfactionRow[]) {
+  const counts = new Map<string, number>();
+  rows.forEach(({ direction }) => {
+    const name = direction.trim() || "Non renseignée";
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  });
+  return [...counts.entries()]
+    .map(([direction, responses]) => ({ direction, responses }))
+    .sort((a, b) => b.responses - a.responses)
+    .slice(0, 7);
+}
+
+function StatCard({ title, value, caption }: { title: string; value: string; caption: string }) {
+  return (
+    <div className="glass-panel p-5">
+      <p className="text-sm font-medium text-slate-600 dark:text-slate-400">{title}</p>
+      <p className="mt-2 text-3xl font-bold tabular-nums text-slate-900 dark:text-white">{value}</p>
+      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{caption}</p>
+    </div>
+  );
+}
+
+function RatingChart({
+  title,
+  subtitle = "Nombre de réponses par appréciation",
+  data,
+}: {
+  title: string;
+  subtitle?: string;
+  data: { name: string; value: number }[];
+}) {
+  return (
+    <Panel title={title} subtitle={subtitle}>
+      {data.length ? (
+        <div className="h-72">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data} margin={{ left: 0, right: 12, bottom: 24 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.25} />
+              <XAxis dataKey="name" angle={-20} textAnchor="end" interval={0} height={62} tick={{ fontSize: 11 }} />
+              <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+              <Tooltip />
+              <Bar dataKey="value" name="Réponses" radius={[8, 8, 0, 0]}>
+                {data.map((entry, index) => (
+                  <Cell key={entry.name} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      ) : (
+        <p className="py-12 text-center text-sm text-slate-500">Aucune réponse renseignée.</p>
+      )}
+    </Panel>
+  );
+}
+
+export default function SatisfactionDashboard() {
+  const [rows, setRows] = useState<SatisfactionRow[]>([]);
+  const [sourceName, setSourceName] = useState("");
+  const [sheetName, setSheetName] = useState("");
+  const [selectedDirection, setSelectedDirection] = useState("Toutes les directions");
+  const [selectedMetier, setSelectedMetier] = useState("Tous les métiers");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const onFile = async (file?: File) => {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await parseSatisfactionFile(file);
+      setRows(result.rows);
+      setSourceName(file.name);
+      setSheetName(result.sheetName);
+      setSelectedDirection("Toutes les directions");
+      setSelectedMetier("Tous les métiers");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Impossible de lire ce fichier.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const directions = useMemo(
+    () => [...new Set(rows.map((row) => row.direction.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")),
+    [rows],
+  );
+  const metiers = useMemo(
+    () => [...new Set(rows.map((row) => row.metier.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")),
+    [rows],
+  );
+  const filteredRows = useMemo(
+    () => rows.filter((row) =>
+      (selectedDirection === "Toutes les directions" || row.direction === selectedDirection) &&
+      (selectedMetier === "Tous les métiers" || row.metier === selectedMetier),
+    ),
+    [rows, selectedDirection, selectedMetier],
+  );
+  const contactBreakdown = useMemo(() => getBreakdown(filteredRows, "contactEase"), [filteredRows]);
+  const welcomeBreakdown = useMemo(() => getBreakdown(filteredRows, "welcomeQuality"), [filteredRows]);
+  const clarityBreakdown = useMemo(() => getBreakdown(filteredRows, "clarity"), [filteredRows]);
+  const resolutionBreakdown = useMemo(() => getBreakdown(filteredRows, "resolution"), [filteredRows]);
+  const delaySatisfactionBreakdown = useMemo(() => getBreakdown(filteredRows, "delaySatisfaction"), [filteredRows]);
+  const attemptCountBreakdown = useMemo(() => getBreakdown(filteredRows, "attemptCount"), [filteredRows]);
+  const attemptReasonBreakdown = useMemo(() => getBreakdown(filteredRows, "attemptReason"), [filteredRows]);
+  const expectedDelayBreakdown = useMemo(() => getBreakdown(filteredRows, "expectedDelay"), [filteredRows]);
+  const scoreBreakdown = useMemo(() => getScoreBreakdown(filteredRows), [filteredRows]);
+  const topDirections = useMemo(() => getTopDirections(filteredRows), [filteredRows]);
+  const operatorsCount = new Set(filteredRows.map((row) => row.operator.trim()).filter(Boolean)).size;
+  const ratedResponses = filteredRows.filter((row) =>
+    row.contactEase ||
+    row.welcomeQuality ||
+    row.clarity ||
+    row.overallScore ||
+    row.resolution ||
+    row.delaySatisfaction,
+  ).length;
+  const ratedPercent = filteredRows.length ? Math.round((ratedResponses / filteredRows.length) * 100) : 0;
+  const averageOverallScore = average(
+    filteredRows
+      .map((row) => parseScore(row.overallScore))
+      .filter((score): score is number => score !== null),
+  );
+  const averageTreatmentDuration = average(
+    filteredRows
+      .map((row) => parseDurationSeconds(row.treatmentDuration))
+      .filter((duration): duration is number => duration !== null),
+  );
+  const averageCallDuration = average(
+    filteredRows
+      .map((row) => parseDurationSeconds(row.callDuration))
+      .filter((duration): duration is number => duration !== null),
+  );
+  const suggestionsCount = filteredRows.filter((row) => row.suggestion.trim()).length;
+  const resultCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    filteredRows.forEach((row) => {
+      const result = row.result.trim();
+      if (result) counts.set(result, (counts.get(result) ?? 0) + 1);
+    });
+    return [...counts.entries()]
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 6);
+  }, [filteredRows]);
+
+  return (
+    <div className="mx-auto max-w-[1500px] space-y-8 px-4 pb-20 pt-10">
+      {busy ? <LoadingOverlay label="Lecture de l’enquête en cours…" /> : null}
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <Link href="/" className="text-sm font-semibold text-sky-700 hover:text-indigo-600 dark:text-sky-300">
+            ← Tableau de bord CRC
+          </Link>
+          <p className="mt-5 text-[11px] font-bold uppercase tracking-[0.22em] text-sky-600 dark:text-sky-300">
+            Axilus · Expérience client
+          </p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
+            Enquête de satisfaction
+          </h1>
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+            Analyse des retours, des notes, de la résolution et des temps de traitement par direction et métier.
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <Link href="/" className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-white/70 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
+            Vue CRC
+          </Link>
+          <ThemeToggle />
+        </div>
+      </header>
+
+      <Panel title="Importer les données" subtitle="Fichier Excel ou CSV contenant les colonnes de l’enquête de satisfaction">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex cursor-pointer rounded-2xl bg-gradient-to-r from-sky-500 via-indigo-500 to-violet-500 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:brightness-105">
+            <input
+              type="file"
+              accept=".csv,.xls,.xlsx"
+              className="hidden"
+              onChange={(event) => {
+                void onFile(event.currentTarget.files?.[0]);
+                event.currentTarget.value = "";
+              }}
+            />
+            Importer le fichier de l’enquête
+          </label>
+          {sourceName ? (
+            <span className="rounded-full border border-emerald-200 bg-emerald-50/70 px-4 py-1.5 text-xs font-mono text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+              {sourceName} · {sheetName}
+            </span>
+          ) : null}
+          {rows.length > 0 ? (
+            <div className="ml-auto flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+                Direction provinciale
+                <select
+                  value={selectedDirection}
+                  onChange={(event) => setSelectedDirection(event.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white/80 px-3 py-2 text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  <option>Toutes les directions</option>
+                  {directions.map((direction) => <option key={direction}>{direction}</option>)}
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+                Métier
+                <select
+                  value={selectedMetier}
+                  onChange={(event) => setSelectedMetier(event.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white/80 px-3 py-2 text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  <option>Tous les métiers</option>
+                  {metiers.map((metier) => <option key={metier}>{metier}</option>)}
+                </select>
+              </label>
+            </div>
+          ) : null}
+        </div>
+        {error ? (
+          <p role="alert" className="mt-4 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+            {error}
+          </p>
+        ) : null}
+      </Panel>
+
+      {rows.length ? (
+        <>
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard title="Réponses analysées" value={filteredRows.length.toLocaleString("fr-FR")} caption="Enregistrements de l’enquête" />
+            <StatCard
+              title="Note globale moyenne"
+              value={averageOverallScore === null ? "—" : `${averageOverallScore.toFixed(1)} / 10`}
+              caption="Sur les notes renseignées"
+            />
+            <StatCard
+              title="Durée moyenne de traitement"
+              value={formatDuration(averageTreatmentDuration)}
+              caption="Temps de traitement"
+            />
+            <StatCard
+              title="Durée moyenne d’appel"
+              value={formatDuration(averageCallDuration)}
+              caption="Durée des appels"
+            />
+            <StatCard
+              title="Avis renseignés"
+              value={`${ratedPercent} %`}
+              caption={`${ratedResponses.toLocaleString("fr-FR")} ${ratedResponses === 1 ? "réponse avec une évaluation" : "réponses avec une évaluation"}`}
+            />
+            <StatCard title="Téléopérateurs" value={operatorsCount.toLocaleString("fr-FR")} caption="Opérateurs distincts renseignés" />
+            <StatCard
+              title="Suggestions reçues"
+              value={suggestionsCount.toLocaleString("fr-FR")}
+              caption="Réponses avec une suggestion"
+            />
+          </section>
+
+          <section className="grid gap-6 xl:grid-cols-2">
+            <Panel title="Réponses par direction provinciale" subtitle="Les 7 directions avec le plus de réponses">
+              <div className="h-72">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={topDirections} layout="vertical" margin={{ left: 12, right: 16 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.25} />
+                    <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
+                    <YAxis type="category" dataKey="direction" width={120} tick={{ fontSize: 11 }} />
+                    <Tooltip />
+                    <Bar dataKey="responses" name="Réponses" fill="#6366f1" radius={[0, 8, 8, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Panel>
+
+            <RatingChart title="Facilité de contact" data={contactBreakdown} />
+            <RatingChart title="Qualité de l’accueil" data={welcomeBreakdown} />
+            <RatingChart
+              title="Clarté des explications"
+              data={clarityBreakdown}
+            />
+            <RatingChart
+              title="Note globale sur 10"
+              subtitle="Nombre de réponses par note"
+              data={scoreBreakdown}
+            />
+            <RatingChart
+              title="Résolution de la réclamation"
+              data={resolutionBreakdown}
+            />
+            <RatingChart
+              title="Satisfaction du délai de résolution"
+              data={delaySatisfactionBreakdown}
+            />
+            <RatingChart
+              title="Motif des tentatives d’appel"
+              subtitle="Nombre de réponses par motif"
+              data={attemptReasonBreakdown}
+            />
+            <RatingChart
+              title="Nombre de tentatives d’appel"
+              subtitle="Nombre de réponses par nombre de tentatives"
+              data={attemptCountBreakdown}
+            />
+            <RatingChart
+              title="Délai prévisionnel"
+              subtitle="Nombre de réponses par délai prévu"
+              data={expectedDelayBreakdown}
+            />
+
+            <Panel title="Résultat des enquêtes" subtitle="Répartition des valeurs renseignées">
+              {resultCounts.length ? (
+                <div className="h-72">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={resultCounts} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={100} label>
+                        {resultCounts.map((entry, index) => (
+                          <Cell key={entry.name} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <p className="py-12 text-center text-sm text-slate-500">Aucun résultat renseigné.</p>
+              )}
+            </Panel>
+
+            <Panel
+              className="xl:col-span-2"
+              title="Détail des réponses"
+              subtitle={`${filteredRows.length.toLocaleString("fr-FR")} ${filteredRows.length === 1 ? "ligne" : "lignes"} · données de contact non affichées`}
+            >
+              <div className="max-h-[420px] overflow-auto">
+                <table className="w-full min-w-[1800px] text-left text-xs">
+                  <thead className="sticky top-0 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    <tr>
+                      {[
+                        "Date enquête",
+                        "Date de la réclamation",
+                        "Direction provinciale",
+                        "Ville",
+                        "Métier",
+                        "Téléopérateur",
+                        "Téléconseiller enquêteur",
+                        "Résultat",
+                        "Traitement / durée",
+                        "Appel / durée",
+                        "Note superviseur",
+                        "Note téléopérateur",
+                        "Motif des tentatives",
+                        "Facilité de contact",
+                        "Qualité de l’accueil",
+                        "Tentatives d’appel",
+                        "Délai prévisionnel",
+                        "Clarté des explications",
+                        "Note globale / 10",
+                        "Résolution de la réclamation",
+                        "Satisfaction du délai",
+                        "Suggestion reçue",
+                      ].map((header) => (
+                        <th key={header} className="whitespace-nowrap px-3 py-2 font-semibold">{header}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredRows.slice(0, 500).map((row, index) => (
+                      <tr key={`${row.direction}-${row.metier}-${row.date?.getTime() ?? "sans-date"}-${index}`} className="border-t border-slate-200/80 dark:border-slate-700/80">
+                        <td className="whitespace-nowrap px-3 py-2">{row.date?.toLocaleDateString("fr-FR") ?? "—"}</td>
+                        <td className="whitespace-nowrap px-3 py-2">{row.complaintDate?.toLocaleDateString("fr-FR") ?? "—"}</td>
+                        <td className="px-3 py-2">{row.direction || "—"}</td>
+                        <td className="px-3 py-2">{row.city || "—"}</td>
+                        <td className="px-3 py-2">{row.metier || "—"}</td>
+                        <td className="px-3 py-2">{row.operator || "—"}</td>
+                        <td className="px-3 py-2">{row.interviewer || "—"}</td>
+                        <td className="px-3 py-2">{row.result || "—"}</td>
+                        <td className="px-3 py-2">{row.treatmentDuration || "—"}</td>
+                        <td className="px-3 py-2">{row.callDuration || "—"}</td>
+                        <td className="px-3 py-2">{row.supervisorNote || "—"}</td>
+                        <td className="px-3 py-2">{row.operatorNote || "—"}</td>
+                        <td className="px-3 py-2">{row.attemptReason || "—"}</td>
+                        <td className="px-3 py-2">{row.contactEase || "—"}</td>
+                        <td className="px-3 py-2">{row.welcomeQuality || "—"}</td>
+                        <td className="px-3 py-2">{row.attemptCount || "—"}</td>
+                        <td className="px-3 py-2">{row.expectedDelay || "—"}</td>
+                        <td className="px-3 py-2">{row.clarity || "—"}</td>
+                        <td className="px-3 py-2">{row.overallScore || "—"}</td>
+                        <td className="px-3 py-2">{row.resolution || "—"}</td>
+                        <td className="px-3 py-2">{row.delaySatisfaction || "—"}</td>
+                        <td className="px-3 py-2">{row.suggestion.trim() ? "Oui" : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {filteredRows.length > 500 ? (
+                  <p className="py-3 text-center text-xs text-slate-500">Affichage limité aux 500 premières lignes.</p>
+                ) : null}
+              </div>
+            </Panel>
+          </section>
+        </>
+      ) : (
+        <Panel title="Prêt à analyser votre enquête">
+          <p className="py-8 text-center text-sm text-slate-600 dark:text-slate-300">
+            Importez le classeur de satisfaction pour afficher les indicateurs, tendances et répartitions des réponses.
+          </p>
+        </Panel>
+      )}
+    </div>
+  );
+}

@@ -20,6 +20,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import Link from "next/link";
 
 import {
   applyFilters,
@@ -898,6 +899,12 @@ const téléBar = téléopRanking.slice(0, 12).map((o) => ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/satisfaction"
+            className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-white/70 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            Enquête de satisfaction
+          </Link>
           <ThemeToggle />
         </div>
       </header>
