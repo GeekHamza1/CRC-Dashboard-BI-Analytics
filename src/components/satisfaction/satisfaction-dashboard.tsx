@@ -28,14 +28,16 @@ function Panel({
   subtitle,
   children,
   className,
+  dir,
 }: {
   title: string;
   subtitle?: string;
   children: React.ReactNode;
   className?: string;
+  dir?: "ltr" | "rtl";
 }) {
   return (
-    <section className={`glass-panel min-w-0 p-5 sm:p-6 ${className ?? ""}`}>
+    <section dir={dir} className={`glass-panel min-w-0 p-5 sm:p-6 ${className ?? ""}`}>
       <div className="mb-4">
         <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-50">
           {title}
@@ -60,11 +62,54 @@ type BreakdownKey =
   | "expectedDelay";
 
 type DetailField = BreakdownKey | "overallScore" | "direction" | "result";
+type RecapField = Exclude<DetailField, "direction" | "result">;
 
 type ChartDetailFilter = {
   field: DetailField;
   title: string;
   value: string;
+};
+
+const RECAP_QUESTIONS: { title: string; field: RecapField }[] = [
+  { title: "1.1 Avez-vous pu joindre facilement le CRC ?", field: "contactEase" },
+  { title: "1.2 Comment évaluez-vous l'accueil du téléconseiller (écoute) ?", field: "welcomeQuality" },
+  {
+    title: "1.3 Combien d'appels avez-vous dû passer pour que votre demande soit prise en compte ?",
+    field: "attemptCount",
+  },
+  { title: "2.1 Avez-vous reçu un numéro de réclamation ou une référence de suivi ?", field: "receivedReference" },
+  {
+    title: "2.2 Avez-vous été informé du délai prévisionnel (estimé) de traitement ?",
+    field: "expectedDelay",
+  },
+  {
+    title: "2.3 Le téléconseiller vous a-t-il clairement expliqué les suites à donner à votre réclamation ?",
+    field: "clarity",
+  },
+  { title: "3.1 Votre réclamation a-t-elle été résolue ?", field: "resolution" },
+  { title: "3.2 Si résolue, êtes-vous satisfait du délai de résolution ?", field: "delaySatisfaction" },
+  {
+    title: "4.1 Quelle note globale sur 10 donnez-vous à votre expérience avec le CRC ?",
+    field: "overallScore",
+  },
+];
+
+const ARABIC_QUESTION_LABELS: Record<RecapField, string> = {
+  contactEase: "1.1 هل تمكنت من التواصل بسهولة مع مركز علاقات العملاء؟",
+  welcomeQuality: "1.2 كيف تقيّم استقبال المستشار الهاتفي (الإنصات)؟",
+  attemptCount: "1.3 كم عدد المكالمات التي اضطررت لإجرائها حتى تتم معالجة طلبك؟",
+  receivedReference: "2.1 هل تلقيت رقم شكوى أو مرجعًا للمتابعة؟",
+  expectedDelay: "2.2 هل تم إبلاغك بالمدة المتوقعة لمعالجة الشكوى؟",
+  clarity: "2.3 هل شرح لك المستشار الهاتفي بوضوح الخطوات التالية لمعالجة شكواك؟",
+  resolution: "3.1 هل تم حل شكواك؟",
+  delaySatisfaction: "3.2 إذا تم حل الشكوى، هل أنت راضٍ عن مدة الحل؟",
+  overallScore: "4.1 ما تقييمك الإجمالي لتجربتك مع مركز علاقات العملاء من 10؟",
+};
+
+const ARABIC_CHART_SUBTITLES: Partial<Record<RecapField, string>> = {
+  attemptCount: "عدد الإجابات حسب عدد المكالمات",
+  expectedDelay: "عدد الإجابات حسب المدة المتوقعة",
+  overallScore: "عدد الإجابات حسب التقييم",
 };
 
 function getBreakdown(rows: SatisfactionRow[], key: BreakdownKey) {
@@ -77,6 +122,18 @@ function getBreakdown(rows: SatisfactionRow[], key: BreakdownKey) {
     .map(([name, value]) => ({ name, value }))
     .sort((a, b) => b.value - a.value)
     .slice(0, 8);
+}
+
+function getRecapAnswers(rows: SatisfactionRow[], field: RecapField) {
+  if (field === "overallScore") return getScoreBreakdown(rows);
+  const counts = new Map<string, number>();
+  rows.forEach((row) => {
+    const answer = row[field].trim();
+    if (answer) counts.set(answer, (counts.get(answer) ?? 0) + 1);
+  });
+  return [...counts.entries()]
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value);
 }
 
 function getChartLabel(entry: unknown, key: string): string | null {
@@ -156,6 +213,27 @@ function getTopDirections(rows: SatisfactionRow[]) {
     .slice(0, 7);
 }
 
+function getAverageScoresByDirection(rows: SatisfactionRow[]) {
+  const scores = new Map<string, { sum: number; count: number }>();
+  rows.forEach((row) => {
+    const score = parseScore(row.overallScore);
+    if (score === null) return;
+    const direction = row.direction.trim() || "Non renseignée";
+    const current = scores.get(direction);
+    scores.set(direction, {
+      sum: (current?.sum ?? 0) + score,
+      count: (current?.count ?? 0) + 1,
+    });
+  });
+  return [...scores.entries()]
+    .map(([direction, { sum, count }]) => ({
+      direction,
+      average: Number((sum / count).toFixed(2)),
+      responses: count,
+    }))
+    .sort((a, b) => b.average - a.average);
+}
+
 function StatCard({ title, value, caption }: { title: string; value: string; caption: string }) {
   return (
     <div className="glass-panel p-5">
@@ -172,15 +250,22 @@ function RatingChart({
   data,
   field,
   onSelect,
+  arabic,
 }: {
   title: string;
   subtitle?: string;
   data: { name: string; value: number }[];
-  field: DetailField;
+  field: RecapField;
   onSelect: (field: DetailField, title: string, value: string) => void;
+  arabic: boolean;
 }) {
+  const displayTitle = arabic ? ARABIC_QUESTION_LABELS[field] : title;
   return (
-    <Panel title={title} subtitle={subtitle}>
+    <Panel
+      title={displayTitle}
+      subtitle={arabic ? ARABIC_CHART_SUBTITLES[field] ?? "عدد الإجابات حسب الخيار" : subtitle}
+      dir={arabic ? "rtl" : "ltr"}
+    >
       {data.length ? (
         <div className="h-72">
           <ResponsiveContainer width="100%" height="100%">
@@ -196,7 +281,7 @@ function RatingChart({
                 style={{ cursor: "pointer" }}
                 onClick={(entry) => {
                   const name = getChartLabel(entry, "name");
-                  if (name !== null) onSelect(field, title, name);
+                  if (name !== null) onSelect(field, displayTitle, name);
                 }}
               >
                 {data.map((entry, index) => (
@@ -207,7 +292,9 @@ function RatingChart({
           </ResponsiveContainer>
         </div>
       ) : (
-        <p className="py-12 text-center text-sm text-slate-500">Aucune réponse renseignée.</p>
+        <p className="py-12 text-center text-sm text-slate-500">
+          {arabic ? "لا توجد إجابات مسجلة." : "Aucune réponse renseignée."}
+        </p>
       )}
     </Panel>
   );
@@ -219,6 +306,7 @@ export default function SatisfactionDashboard() {
   const [sheetName, setSheetName] = useState("");
   const [selectedDirection, setSelectedDirection] = useState("Toutes les directions");
   const [selectedMetier, setSelectedMetier] = useState("Tous les métiers");
+  const [arabicQuestionnaire, setArabicQuestionnaire] = useState(false);
   const [detailFilter, setDetailFilter] = useState<ChartDetailFilter | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -285,7 +373,22 @@ export default function SatisfactionDashboard() {
   const attemptCountBreakdown = useMemo(() => getBreakdown(filteredRows, "attemptCount"), [filteredRows]);
   const expectedDelayBreakdown = useMemo(() => getBreakdown(filteredRows, "expectedDelay"), [filteredRows]);
   const scoreBreakdown = useMemo(() => getScoreBreakdown(filteredRows), [filteredRows]);
+  const questionRecap = useMemo(
+    () => RECAP_QUESTIONS.map((question) => {
+      const answers = getRecapAnswers(filteredRows, question.field);
+      return {
+        ...question,
+        answers,
+        total: answers.reduce((sum, answer) => sum + answer.value, 0),
+      };
+    }),
+    [filteredRows],
+  );
   const topDirections = useMemo(() => getTopDirections(filteredRows), [filteredRows]);
+  const averageScoresByDirection = useMemo(
+    () => getAverageScoresByDirection(filteredRows),
+    [filteredRows],
+  );
   const operatorsCount = new Set(filteredRows.map((row) => row.operator.trim()).filter(Boolean)).size;
   const ratedResponses = filteredRows.filter((row) =>
     row.contactEase ||
@@ -439,6 +542,17 @@ export default function SatisfactionDashboard() {
             <p className="xl:col-span-2 text-sm text-slate-500 dark:text-slate-400">
               Cliquez sur un élément de graphique pour afficher les réponses correspondantes.
             </p>
+            <div className="xl:col-span-2 flex justify-end">
+              <button
+                type="button"
+                aria-pressed={arabicQuestionnaire}
+                aria-label={arabicQuestionnaire ? "Afficher les graphiques en français" : "عرض المخططات باللغة العربية"}
+                onClick={() => setArabicQuestionnaire((current) => !current)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-white/70 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                {arabicQuestionnaire ? "Français" : "العربية"}
+              </button>
+            </div>
             <Panel title="Réponses par direction provinciale" subtitle="Les 7 directions avec le plus de réponses">
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
@@ -470,12 +584,14 @@ export default function SatisfactionDashboard() {
               data={contactBreakdown}
               field="contactEase"
               onSelect={selectChartDetail}
+              arabic={arabicQuestionnaire}
             />
             <RatingChart
               title="1.2 Comment évaluez-vous l'accueil du téléconseiller (écoute) ?"
               data={welcomeBreakdown}
               field="welcomeQuality"
               onSelect={selectChartDetail}
+              arabic={arabicQuestionnaire}
             />
             <RatingChart
               title="1.3 Combien d'appels avez-vous dû passer pour que votre demande soit prise en compte ?"
@@ -483,12 +599,14 @@ export default function SatisfactionDashboard() {
               data={attemptCountBreakdown}
               field="attemptCount"
               onSelect={selectChartDetail}
+              arabic={arabicQuestionnaire}
             />
             <RatingChart
               title="2.1 Avez-vous reçu un numéro de réclamation ou une référence de suivi ?"
               data={receivedReferenceBreakdown}
               field="receivedReference"
               onSelect={selectChartDetail}
+              arabic={arabicQuestionnaire}
             />
             <RatingChart
               title="2.2 Avez-vous été informé du délai prévisionnel (estimé) de traitement ?"
@@ -496,24 +614,28 @@ export default function SatisfactionDashboard() {
               data={expectedDelayBreakdown}
               field="expectedDelay"
               onSelect={selectChartDetail}
+              arabic={arabicQuestionnaire}
             />
             <RatingChart
               title="2.3 Le téléconseiller vous a-t-il clairement expliqué les suites à donner à votre réclamation ? (Les étapes de traitement de votre réclamation)"
               data={clarityBreakdown}
               field="clarity"
               onSelect={selectChartDetail}
+              arabic={arabicQuestionnaire}
             />
             <RatingChart
               title="3.1 Votre réclamation a-t-elle été résolue ?"
               data={resolutionBreakdown}
               field="resolution"
               onSelect={selectChartDetail}
+              arabic={arabicQuestionnaire}
             />
             <RatingChart
               title="3.2 Si résolue, êtes-vous satisfait du délai de résolution ?"
               data={delaySatisfactionBreakdown}
               field="delaySatisfaction"
               onSelect={selectChartDetail}
+              arabic={arabicQuestionnaire}
             />
             <RatingChart
               title="4.1 Quelle note globale sur 10 donnez-vous à votre expérience avec le CRC ?"
@@ -521,7 +643,125 @@ export default function SatisfactionDashboard() {
               data={scoreBreakdown}
               field="overallScore"
               onSelect={selectChartDetail}
+              arabic={arabicQuestionnaire}
             />
+            <Panel
+              title={arabicQuestionnaire
+                ? "4.1 متوسط التقييم حسب المديرية الإقليمية"
+                : "4.1 Note moyenne par direction provinciale"}
+              subtitle={arabicQuestionnaire
+                ? "متوسط التقييم من 10 حسب المديرية الإقليمية"
+                : "Note moyenne sur 10 par direction provinciale"}
+              dir={arabicQuestionnaire ? "rtl" : "ltr"}
+            >
+              {averageScoresByDirection.length ? (
+                <div className="h-72">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={averageScoresByDirection}
+                      layout="vertical"
+                      margin={{ left: 12, right: 16 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.25} />
+                      <XAxis type="number" domain={[0, 10]} tick={{ fontSize: 11 }} />
+                      <YAxis type="category" dataKey="direction" width={140} tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Bar
+                        dataKey="average"
+                        name={arabicQuestionnaire ? "المتوسط / 10" : "Moyenne / 10"}
+                        fill="#0ea5e9"
+                        radius={[0, 8, 8, 0]}
+                        style={{ cursor: "pointer" }}
+                        onClick={(entry) => {
+                          const direction = getChartLabel(entry, "direction");
+                          if (direction !== null) {
+                            selectChartDetail(
+                              "direction",
+                              arabicQuestionnaire
+                                ? "متوسط التقييم حسب المديرية الإقليمية"
+                                : "Note moyenne par direction provinciale",
+                              direction,
+                            );
+                          }
+                        }}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <p className="py-12 text-center text-sm text-slate-500">
+                  {arabicQuestionnaire ? "لا توجد تقييمات مسجلة." : "Aucune note renseignée."}
+                </p>
+              )}
+            </Panel>
+
+            <Panel
+              className="xl:col-span-2"
+              title={arabicQuestionnaire ? "ملخص الإجابات" : "Récapitulatif des réponses"}
+              subtitle={arabicQuestionnaire
+                ? "عدد الإجابات لكل خيار، مع الإجمالي لكل سؤال"
+                : "Nombre de réponses par choix, avec le total pour chaque question"}
+              dir={arabicQuestionnaire ? "rtl" : "ltr"}
+            >
+              <div className="overflow-auto">
+                <table className={`w-full min-w-[700px] text-sm ${arabicQuestionnaire ? "text-right" : "text-left"}`}>
+                  <thead className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    <tr>
+                      <th className="px-3 py-2 font-semibold">{arabicQuestionnaire ? "السؤال" : "Question"}</th>
+                      <th className="px-3 py-2 font-semibold">{arabicQuestionnaire ? "الإجابة" : "Réponse"}</th>
+                      <th className="px-3 py-2 text-right font-semibold">{arabicQuestionnaire ? "العدد" : "Nombre"}</th>
+                    </tr>
+                  </thead>
+                  {questionRecap.map((question) => (
+                    <tbody key={question.title} className="border-t border-slate-200 dark:border-slate-700">
+                      {question.answers.length ? (
+                        <>
+                          {question.answers.map((answer, index) => (
+                            <tr key={answer.name}>
+                              {index === 0 ? (
+                                <th
+                                  rowSpan={question.answers.length + 1}
+                                  scope="rowgroup"
+                                  className="max-w-[520px] px-3 py-2 align-top font-medium"
+                                >
+                                  {arabicQuestionnaire
+                                    ? ARABIC_QUESTION_LABELS[question.field]
+                                    : question.title}
+                                </th>
+                              ) : null}
+                              <td dir="auto" className="px-3 py-2">{answer.name}</td>
+                              <td className="px-3 py-2 text-right tabular-nums">
+                                {answer.value.toLocaleString("fr-FR")}
+                              </td>
+                            </tr>
+                          ))}
+                          <tr className="font-semibold">
+                            <td className="px-3 py-2">
+                              {arabicQuestionnaire ? "إجمالي الإجابات" : "Total réponses"}
+                            </td>
+                            <td className="px-3 py-2 text-right tabular-nums">
+                              {question.total.toLocaleString("fr-FR")}
+                            </td>
+                          </tr>
+                        </>
+                      ) : (
+                        <tr>
+                          <th scope="row" className="px-3 py-2 font-medium">
+                            {arabicQuestionnaire
+                              ? ARABIC_QUESTION_LABELS[question.field]
+                              : question.title}
+                          </th>
+                          <td className="px-3 py-2 text-slate-500">
+                            {arabicQuestionnaire ? "لا توجد إجابات" : "Aucune réponse"}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">0</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  ))}
+                </table>
+              </div>
+            </Panel>
 
             <Panel title="Résultat des enquêtes" subtitle="Répartition des valeurs renseignées">
               {resultCounts.length ? (
