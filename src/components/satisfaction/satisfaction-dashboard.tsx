@@ -50,13 +50,13 @@ function Panel({
 }
 
 type BreakdownKey =
+  | "receivedReference"
   | "contactEase"
   | "welcomeQuality"
   | "clarity"
   | "resolution"
   | "delaySatisfaction"
   | "attemptCount"
-  | "attemptReason"
   | "expectedDelay";
 
 function getBreakdown(rows: SatisfactionRow[], key: BreakdownKey) {
@@ -217,13 +217,16 @@ export default function SatisfactionDashboard() {
     ),
     [rows, selectedDirection, selectedMetier],
   );
+  const receivedReferenceBreakdown = useMemo(
+    () => getBreakdown(filteredRows, "receivedReference"),
+    [filteredRows],
+  );
   const contactBreakdown = useMemo(() => getBreakdown(filteredRows, "contactEase"), [filteredRows]);
   const welcomeBreakdown = useMemo(() => getBreakdown(filteredRows, "welcomeQuality"), [filteredRows]);
   const clarityBreakdown = useMemo(() => getBreakdown(filteredRows, "clarity"), [filteredRows]);
   const resolutionBreakdown = useMemo(() => getBreakdown(filteredRows, "resolution"), [filteredRows]);
   const delaySatisfactionBreakdown = useMemo(() => getBreakdown(filteredRows, "delaySatisfaction"), [filteredRows]);
   const attemptCountBreakdown = useMemo(() => getBreakdown(filteredRows, "attemptCount"), [filteredRows]);
-  const attemptReasonBreakdown = useMemo(() => getBreakdown(filteredRows, "attemptReason"), [filteredRows]);
   const expectedDelayBreakdown = useMemo(() => getBreakdown(filteredRows, "expectedDelay"), [filteredRows]);
   const scoreBreakdown = useMemo(() => getScoreBreakdown(filteredRows), [filteredRows]);
   const topDirections = useMemo(() => getTopDirections(filteredRows), [filteredRows]);
@@ -370,9 +373,9 @@ export default function SatisfactionDashboard() {
             />
             <StatCard title="Téléopérateurs" value={operatorsCount.toLocaleString("fr-FR")} caption="Opérateurs distincts renseignés" />
             <StatCard
-              title="Suggestions reçues"
+              title="5.1 Suggestions d’amélioration"
               value={suggestionsCount.toLocaleString("fr-FR")}
-              caption="Réponses avec une suggestion"
+              caption="Réponses à la question sur les suggestions"
             />
           </section>
 
@@ -391,39 +394,38 @@ export default function SatisfactionDashboard() {
               </div>
             </Panel>
 
-            <RatingChart title="Facilité de contact" data={contactBreakdown} />
-            <RatingChart title="Qualité de l’accueil" data={welcomeBreakdown} />
+            <RatingChart title="1.1 Avez-vous pu joindre facilement le CRC ?" data={contactBreakdown} />
+            <RatingChart title="1.2 Comment évaluez-vous l'accueil du téléconseiller (écoute) ?" data={welcomeBreakdown} />
             <RatingChart
-              title="Clarté des explications"
-              data={clarityBreakdown}
-            />
-            <RatingChart
-              title="Note globale sur 10"
-              subtitle="Nombre de réponses par note"
-              data={scoreBreakdown}
-            />
-            <RatingChart
-              title="Résolution de la réclamation"
-              data={resolutionBreakdown}
-            />
-            <RatingChart
-              title="Satisfaction du délai de résolution"
-              data={delaySatisfactionBreakdown}
-            />
-            <RatingChart
-              title="Motif des tentatives d’appel"
-              subtitle="Nombre de réponses par motif"
-              data={attemptReasonBreakdown}
-            />
-            <RatingChart
-              title="Nombre de tentatives d’appel"
-              subtitle="Nombre de réponses par nombre de tentatives"
+              title="1.3 Combien d'appels avez-vous dû passer pour que votre demande soit prise en compte ?"
+              subtitle="Nombre de réponses par nombre d'appels"
               data={attemptCountBreakdown}
             />
             <RatingChart
-              title="Délai prévisionnel"
+              title="2.1 Avez-vous reçu un numéro de réclamation ou une référence de suivi ?"
+              data={receivedReferenceBreakdown}
+            />
+            <RatingChart
+              title="2.2 Avez-vous été informé du délai prévisionnel (estimé) de traitement ?"
               subtitle="Nombre de réponses par délai prévu"
               data={expectedDelayBreakdown}
+            />
+            <RatingChart
+              title="2.3 Le téléconseiller vous a-t-il clairement expliqué les suites à donner à votre réclamation ? (Les étapes de traitement de votre réclamation)"
+              data={clarityBreakdown}
+            />
+            <RatingChart
+              title="3.1 Votre réclamation a-t-elle été résolue ?"
+              data={resolutionBreakdown}
+            />
+            <RatingChart
+              title="3.2 Si résolue, êtes-vous satisfait du délai de résolution ?"
+              data={delaySatisfactionBreakdown}
+            />
+            <RatingChart
+              title="4.1 Quelle note globale sur 10 donnez-vous à votre expérience avec le CRC ?"
+              subtitle="Nombre de réponses par note"
+              data={scoreBreakdown}
             />
 
             <Panel title="Résultat des enquêtes" subtitle="Répartition des valeurs renseignées">
@@ -457,6 +459,7 @@ export default function SatisfactionDashboard() {
                       {[
                         "Date enquête",
                         "Date de la réclamation",
+                        "Référence reçue (2.1)",
                         "Direction provinciale",
                         "Ville",
                         "Métier",
@@ -476,7 +479,7 @@ export default function SatisfactionDashboard() {
                         "Note globale / 10",
                         "Résolution de la réclamation",
                         "Satisfaction du délai",
-                        "Suggestion reçue",
+                        "Suggestion (5.1)",
                       ].map((header) => (
                         <th key={header} className="whitespace-nowrap px-3 py-2 font-semibold">{header}</th>
                       ))}
@@ -487,6 +490,7 @@ export default function SatisfactionDashboard() {
                       <tr key={`${row.direction}-${row.metier}-${row.date?.getTime() ?? "sans-date"}-${index}`} className="border-t border-slate-200/80 dark:border-slate-700/80">
                         <td className="whitespace-nowrap px-3 py-2">{row.date?.toLocaleDateString("fr-FR") ?? "—"}</td>
                         <td className="whitespace-nowrap px-3 py-2">{row.complaintDate?.toLocaleDateString("fr-FR") ?? "—"}</td>
+                        <td className="px-3 py-2">{row.receivedReference || "—"}</td>
                         <td className="px-3 py-2">{row.direction || "—"}</td>
                         <td className="px-3 py-2">{row.city || "—"}</td>
                         <td className="px-3 py-2">{row.metier || "—"}</td>
@@ -506,7 +510,7 @@ export default function SatisfactionDashboard() {
                         <td className="px-3 py-2">{row.overallScore || "—"}</td>
                         <td className="px-3 py-2">{row.resolution || "—"}</td>
                         <td className="px-3 py-2">{row.delaySatisfaction || "—"}</td>
-                        <td className="px-3 py-2">{row.suggestion.trim() ? "Oui" : "—"}</td>
+                        <td className="px-3 py-2">{row.suggestion || "—"}</td>
                       </tr>
                     ))}
                   </tbody>

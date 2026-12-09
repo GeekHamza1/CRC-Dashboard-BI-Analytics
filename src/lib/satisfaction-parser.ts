@@ -3,6 +3,7 @@ import * as XLSX from "xlsx";
 export interface SatisfactionRow {
   date: Date | null;
   complaintDate: Date | null;
+  receivedReference: string;
   operator: string;
   interviewer: string;
   result: string;
@@ -39,6 +40,12 @@ type SatisfactionField = keyof SatisfactionRow;
 const FIELD_LABELS: Record<SatisfactionField, string[]> = {
   date: ["date enquete", "date de lenquete", "date"],
   complaintDate: ["date reclamation", "date de la reclamation"],
+  receivedReference: [
+    "numero de reclamation",
+    "numero reclamation",
+    "reference de suivi",
+    "avez vous recu un numero de reclamation ou une reference de suivi",
+  ],
   operator: ["teleoperateur"],
   interviewer: ["teleconseiller enqueteur", "teleconseiller enquete"],
   result: ["resultat"],
@@ -50,22 +57,50 @@ const FIELD_LABELS: Record<SatisfactionField, string[]> = {
   supervisorNote: ["superviseur note"],
   operatorNote: ["teleoperateur note"],
   city: ["header ville", "ville"],
-  contactEase: ["facilite de contact"],
-  welcomeQuality: ["qualite de laccueil", "qualite accueil"],
-  attemptReason: ["motif des tentatives dappel", "motif tentatives dappel"],
-  attemptCount: ["tentatives dappel", "tentatives appel"],
+  contactEase: ["facilite de contact", "avez vous pu joindre facilement le crc"],
+  welcomeQuality: [
+    "qualite de laccueil",
+    "qualite accueil",
+    "comment evaluez vous laccueil du teleconseiller ecoute",
+  ],
+  attemptReason: [
+    "motif des tentatives dappel",
+    "motif tentatives dappel",
+    "si plus de 1 appel pourquoi",
+  ],
+  attemptCount: [
+    "tentatives dappel",
+    "tentatives appel",
+    "combien dappels avez vous du passer pour que votre demande soit prise en compte",
+  ],
   direction: ["direction provinciale"],
   metier: ["metier", "profession", "page1 combobox2"],
-  expectedDelay: ["delai previsionnel"],
-  clarity: ["clarte des explications"],
-  suggestion: ["suggestion"],
-  overallScore: ["note globale sur 10"],
+  expectedDelay: [
+    "delai previsionnel",
+    "avez vous ete informe du delai previsionnel estime de traitement",
+  ],
+  clarity: [
+    "clarte des explications",
+    "le teleconseiller vous a t il clairement explique les suites a donner a votre reclamation les etapes de traitement de votre reclamation",
+  ],
+  suggestion: [
+    "suggestion",
+    "avez vous une suggestion pour ameliorer le traitement des reclamations au crc",
+  ],
+  overallScore: [
+    "note globale sur 10",
+    "quelle note globale sur 10 donnez vous a votre experience avec le crc",
+  ],
   resolution: [
     "resolution de la reclamation",
     "resolution du reclamation",
     "resoulution du reclamation",
+    "votre reclamation a t elle ete resolue",
   ],
-  delaySatisfaction: ["satisfaction du delai de resolution"],
+  delaySatisfaction: [
+    "satisfaction du delai de resolution",
+    "si resolue etes vous satisfait du delai de resolution",
+  ],
 };
 
 function normalizeHeader(value: unknown): string {
@@ -161,6 +196,7 @@ function parseWorkbook(workbook: XLSX.WorkBook): SatisfactionParseResult {
       const row: SatisfactionRow = {
         date: null,
         complaintDate: null,
+        receivedReference: "",
         operator: "",
         interviewer: "",
         result: "",
