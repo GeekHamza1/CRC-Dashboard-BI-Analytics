@@ -1,6 +1,8 @@
 import * as XLSX from "xlsx";
 
 export interface SatisfactionRow {
+  phone: string;
+  name: string;
   date: Date | null;
   complaintDate: Date | null;
   receivedReference: string;
@@ -38,6 +40,8 @@ export interface SatisfactionParseResult {
 type SatisfactionField = keyof SatisfactionRow;
 
 const FIELD_LABELS: Record<SatisfactionField, string[]> = {
+  phone: ["header telephone", "telephone"],
+  name: ["header nom", "nom"],
   date: ["date enquete", "date de lenquete", "date"],
   complaintDate: ["date reclamation", "date de la reclamation"],
   receivedReference: [
@@ -194,6 +198,8 @@ function parseWorkbook(workbook: XLSX.WorkBook): SatisfactionParseResult {
     const columns = headers.map(fieldForHeader);
     const rows = grid.slice(headerIndex + 1).map((cells): SatisfactionRow => {
       const row: SatisfactionRow = {
+        phone: "",
+        name: "",
         date: null,
         complaintDate: null,
         receivedReference: "",

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -59,6 +59,14 @@ type BreakdownKey =
   | "attemptCount"
   | "expectedDelay";
 
+type DetailField = BreakdownKey | "overallScore" | "direction" | "result";
+
+type ChartDetailFilter = {
+  field: DetailField;
+  title: string;
+  value: string;
+};
+
 function getBreakdown(rows: SatisfactionRow[], key: BreakdownKey) {
   const counts = new Map<string, number>();
   rows.forEach((row) => {
@@ -69,6 +77,23 @@ function getBreakdown(rows: SatisfactionRow[], key: BreakdownKey) {
     .map(([name, value]) => ({ name, value }))
     .sort((a, b) => b.value - a.value)
     .slice(0, 8);
+}
+
+function getChartLabel(entry: unknown, key: string): string | null {
+  if (typeof entry !== "object" || entry === null) return null;
+  if (key in entry) {
+    const value = entry[key as keyof typeof entry];
+    if (typeof value === "string") return value;
+  }
+  if ("payload" in entry) return getChartLabel(entry.payload, key);
+  return null;
+}
+
+function getDetailValue(row: SatisfactionRow, field: DetailField): string {
+  if (field === "overallScore") return parseScore(row.overallScore)?.toString() ?? "";
+  if (field === "direction") return row.direction.trim() || "Non renseignée";
+  if (field === "result") return row.result.trim();
+  return row[field].trim();
 }
 
 function parseScore(value: string): number | null {
@@ -145,10 +170,14 @@ function RatingChart({
   title,
   subtitle = "Nombre de réponses par appréciation",
   data,
+  field,
+  onSelect,
 }: {
   title: string;
   subtitle?: string;
   data: { name: string; value: number }[];
+  field: DetailField;
+  onSelect: (field: DetailField, title: string, value: string) => void;
 }) {
   return (
     <Panel title={title} subtitle={subtitle}>
@@ -160,7 +189,16 @@ function RatingChart({
               <XAxis dataKey="name" angle={-20} textAnchor="end" interval={0} height={62} tick={{ fontSize: 11 }} />
               <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
               <Tooltip />
-              <Bar dataKey="value" name="Réponses" radius={[8, 8, 0, 0]}>
+              <Bar
+                dataKey="value"
+                name="Réponses"
+                radius={[8, 8, 0, 0]}
+                style={{ cursor: "pointer" }}
+                onClick={(entry) => {
+                  const name = getChartLabel(entry, "name");
+                  if (name !== null) onSelect(field, title, name);
+                }}
+              >
                 {data.map((entry, index) => (
                   <Cell key={entry.name} fill={CHART_COLORS[index % CHART_COLORS.length]} />
                 ))}
@@ -181,8 +219,16 @@ export default function SatisfactionDashboard() {
   const [sheetName, setSheetName] = useState("");
   const [selectedDirection, setSelectedDirection] = useState("Toutes les directions");
   const [selectedMetier, setSelectedMetier] = useState("Tous les métiers");
+  const [detailFilter, setDetailFilter] = useState<ChartDetailFilter | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const detailTableRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (detailFilter) {
+      detailTableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [detailFilter]);
 
   const onFile = async (file?: File) => {
     if (!file) return;
@@ -195,6 +241,7 @@ export default function SatisfactionDashboard() {
       setSheetName(result.sheetName);
       setSelectedDirection("Toutes les directions");
       setSelectedMetier("Tous les métiers");
+      setDetailFilter(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Impossible de lire ce fichier.");
     } finally {
@@ -217,6 +264,15 @@ export default function SatisfactionDashboard() {
     ),
     [rows, selectedDirection, selectedMetier],
   );
+  const detailRows = useMemo(
+    () => detailFilter
+      ? filteredRows.filter((row) => getDetailValue(row, detailFilter.field) === detailFilter.value)
+      : filteredRows,
+    [filteredRows, detailFilter],
+  );
+  const selectChartDetail = (field: DetailField, title: string, value: string) => {
+    setDetailFilter({ field, title, value });
+  };
   const receivedReferenceBreakdown = useMemo(
     () => getBreakdown(filteredRows, "receivedReference"),
     [filteredRows],
@@ -380,6 +436,9 @@ export default function SatisfactionDashboard() {
           </section>
 
           <section className="grid gap-6 xl:grid-cols-2">
+            <p className="xl:col-span-2 text-sm text-slate-500 dark:text-slate-400">
+              Cliquez sur un élément de graphique pour afficher les réponses correspondantes.
+            </p>
             <Panel title="Réponses par direction provinciale" subtitle="Les 7 directions avec le plus de réponses">
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
@@ -388,44 +447,80 @@ export default function SatisfactionDashboard() {
                     <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
                     <YAxis type="category" dataKey="direction" width={120} tick={{ fontSize: 11 }} />
                     <Tooltip />
-                    <Bar dataKey="responses" name="Réponses" fill="#6366f1" radius={[0, 8, 8, 0]} />
+                    <Bar
+                      dataKey="responses"
+                      name="Réponses"
+                      fill="#6366f1"
+                      radius={[0, 8, 8, 0]}
+                      style={{ cursor: "pointer" }}
+                      onClick={(entry) => {
+                        const direction = getChartLabel(entry, "direction");
+                        if (direction !== null) {
+                          selectChartDetail("direction", "Direction provinciale", direction);
+                        }
+                      }}
+                    />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </Panel>
 
-            <RatingChart title="1.1 Avez-vous pu joindre facilement le CRC ?" data={contactBreakdown} />
-            <RatingChart title="1.2 Comment évaluez-vous l'accueil du téléconseiller (écoute) ?" data={welcomeBreakdown} />
+            <RatingChart
+              title="1.1 Avez-vous pu joindre facilement le CRC ?"
+              data={contactBreakdown}
+              field="contactEase"
+              onSelect={selectChartDetail}
+            />
+            <RatingChart
+              title="1.2 Comment évaluez-vous l'accueil du téléconseiller (écoute) ?"
+              data={welcomeBreakdown}
+              field="welcomeQuality"
+              onSelect={selectChartDetail}
+            />
             <RatingChart
               title="1.3 Combien d'appels avez-vous dû passer pour que votre demande soit prise en compte ?"
               subtitle="Nombre de réponses par nombre d'appels"
               data={attemptCountBreakdown}
+              field="attemptCount"
+              onSelect={selectChartDetail}
             />
             <RatingChart
               title="2.1 Avez-vous reçu un numéro de réclamation ou une référence de suivi ?"
               data={receivedReferenceBreakdown}
+              field="receivedReference"
+              onSelect={selectChartDetail}
             />
             <RatingChart
               title="2.2 Avez-vous été informé du délai prévisionnel (estimé) de traitement ?"
               subtitle="Nombre de réponses par délai prévu"
               data={expectedDelayBreakdown}
+              field="expectedDelay"
+              onSelect={selectChartDetail}
             />
             <RatingChart
               title="2.3 Le téléconseiller vous a-t-il clairement expliqué les suites à donner à votre réclamation ? (Les étapes de traitement de votre réclamation)"
               data={clarityBreakdown}
+              field="clarity"
+              onSelect={selectChartDetail}
             />
             <RatingChart
               title="3.1 Votre réclamation a-t-elle été résolue ?"
               data={resolutionBreakdown}
+              field="resolution"
+              onSelect={selectChartDetail}
             />
             <RatingChart
               title="3.2 Si résolue, êtes-vous satisfait du délai de résolution ?"
               data={delaySatisfactionBreakdown}
+              field="delaySatisfaction"
+              onSelect={selectChartDetail}
             />
             <RatingChart
               title="4.1 Quelle note globale sur 10 donnez-vous à votre expérience avec le CRC ?"
               subtitle="Nombre de réponses par note"
               data={scoreBreakdown}
+              field="overallScore"
+              onSelect={selectChartDetail}
             />
 
             <Panel title="Résultat des enquêtes" subtitle="Répartition des valeurs renseignées">
@@ -433,7 +528,20 @@ export default function SatisfactionDashboard() {
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
-                      <Pie data={resultCounts} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={100} label>
+                      <Pie
+                        data={resultCounts}
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        outerRadius={100}
+                        label
+                        style={{ cursor: "pointer" }}
+                        onClick={(entry) => {
+                          const result = getChartLabel(entry, "name");
+                          if (result !== null) selectChartDetail("result", "Résultat des enquêtes", result);
+                        }}
+                      >
                         {resultCounts.map((entry, index) => (
                           <Cell key={entry.name} fill={CHART_COLORS[index % CHART_COLORS.length]} />
                         ))}
@@ -447,16 +555,32 @@ export default function SatisfactionDashboard() {
               )}
             </Panel>
 
-            <Panel
-              className="xl:col-span-2"
-              title="Détail des réponses"
-              subtitle={`${filteredRows.length.toLocaleString("fr-FR")} ${filteredRows.length === 1 ? "ligne" : "lignes"} · données de contact non affichées`}
-            >
+            <div ref={detailTableRef} className="xl:col-span-2 scroll-mt-6">
+              <Panel
+                title="Détail des réponses"
+                subtitle={`${detailRows.length.toLocaleString("fr-FR")} ${detailRows.length === 1 ? "ligne" : "lignes"}${detailFilter ? " correspondant au graphique sélectionné" : ""}`}
+              >
+                {detailFilter ? (
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:bg-sky-950/40 dark:text-sky-100">
+                    <p>
+                      Filtre : {detailFilter.title} — <strong>{detailFilter.value}</strong>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setDetailFilter(null)}
+                      className="font-semibold underline underline-offset-2"
+                    >
+                      Effacer le filtre
+                    </button>
+                  </div>
+                ) : null}
               <div className="max-h-[420px] overflow-auto">
-                <table className="w-full min-w-[1800px] text-left text-xs">
+                <table className="w-full min-w-[2000px] text-left text-xs">
                   <thead className="sticky top-0 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                     <tr>
                       {[
+                        "Nom client",
+                        "Téléphone",
                         "Date enquête",
                         "Date de la réclamation",
                         "Référence reçue (2.1)",
@@ -486,8 +610,10 @@ export default function SatisfactionDashboard() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredRows.slice(0, 500).map((row, index) => (
+                    {detailRows.length ? detailRows.slice(0, 500).map((row, index) => (
                       <tr key={`${row.direction}-${row.metier}-${row.date?.getTime() ?? "sans-date"}-${index}`} className="border-t border-slate-200/80 dark:border-slate-700/80">
+                        <td className="whitespace-nowrap px-3 py-2">{row.name || "—"}</td>
+                        <td className="whitespace-nowrap px-3 py-2">{row.phone || "—"}</td>
                         <td className="whitespace-nowrap px-3 py-2">{row.date?.toLocaleDateString("fr-FR") ?? "—"}</td>
                         <td className="whitespace-nowrap px-3 py-2">{row.complaintDate?.toLocaleDateString("fr-FR") ?? "—"}</td>
                         <td className="px-3 py-2">{row.receivedReference || "—"}</td>
@@ -512,14 +638,21 @@ export default function SatisfactionDashboard() {
                         <td className="px-3 py-2">{row.delaySatisfaction || "—"}</td>
                         <td className="px-3 py-2">{row.suggestion || "—"}</td>
                       </tr>
-                    ))}
+                    )) : (
+                      <tr>
+                        <td colSpan={25} className="px-3 py-8 text-center text-slate-500">
+                          Aucune réponse ne correspond à ce filtre.
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
-                {filteredRows.length > 500 ? (
+                {detailRows.length > 500 ? (
                   <p className="py-3 text-center text-xs text-slate-500">Affichage limité aux 500 premières lignes.</p>
                 ) : null}
               </div>
-            </Panel>
+              </Panel>
+            </div>
           </section>
         </>
       ) : (
