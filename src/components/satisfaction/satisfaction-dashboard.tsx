@@ -313,15 +313,25 @@ export default function SatisfactionDashboard() {
   const [recapSelectorOpen, setRecapSelectorOpen] = useState(false);
   const [recapExportError, setRecapExportError] = useState<string | null>(null);
   const [detailFilter, setDetailFilter] = useState<ChartDetailFilter | null>(null);
+  const [showFullDetails, setShowFullDetails] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const detailTableRef = useRef<HTMLDivElement>(null);
+  const detailPopupCloseRef = useRef<HTMLButtonElement>(null);
   const recapSelectorCloseRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (detailFilter) {
-      detailTableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
+    if (!detailFilter) return;
+    detailPopupCloseRef.current?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDetailFilter(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
   }, [detailFilter]);
 
   useEffect(() => {
@@ -348,6 +358,7 @@ export default function SatisfactionDashboard() {
       setVisibleRecapQuestions(null);
       setVisibleRecapAnswers({});
       setDetailFilter(null);
+      setShowFullDetails(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Impossible de lire ce fichier.");
     } finally {
@@ -378,6 +389,7 @@ export default function SatisfactionDashboard() {
   );
   const selectChartDetail = (field: DetailField, title: string, value: string) => {
     setDetailFilter({ field, title, value });
+    setShowFullDetails(false);
   };
   const receivedReferenceBreakdown = useMemo(
     () => getBreakdown(filteredRows, "receivedReference"),
@@ -566,6 +578,7 @@ export default function SatisfactionDashboard() {
         "Nom client",
         "Téléphone",
         "Date enquête",
+        "N° réclamation (SIGID)",
         "Date de la réclamation",
         "Référence reçue (2.1)",
         "Direction provinciale",
@@ -597,6 +610,7 @@ export default function SatisfactionDashboard() {
         row.name,
         row.phone,
         formatDate(row.date),
+        row.complaintNumber,
         formatDate(row.complaintDate),
         row.receivedReference,
         row.direction,
@@ -629,7 +643,7 @@ export default function SatisfactionDashboard() {
         `${filteredRows.length.toLocaleString("fr-FR")} réponses · ${exportedAt} · ${filterSummary}`,
         detailHeaders,
         detailData,
-        [24, 18, 16, 20, 24, 26, 20, 22, 24, 28, 22, 20, 18, 18, 16, 18, 22, 22, 30, 24, 26, 18, 22, 28, 40, 16, 28, 26],
+        [24, 18, 16, 28, 20, 24, 26, 20, 22, 24, 28, 22, 20, 18, 18, 16, 18, 22, 22, 30, 24, 26, 18, 22, 28, 40, 16, 28, 26],
       );
 
       const date = new Date().toISOString().slice(0, 10);
@@ -682,6 +696,8 @@ export default function SatisfactionDashboard() {
       .sort((a, b) => b.value - a.value)
       .slice(0, 6);
   }, [filteredRows]);
+
+  const compactDetailView = detailFilter !== null && !showFullDetails;
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-8 px-4 pb-20 pt-10">
@@ -1197,105 +1213,158 @@ export default function SatisfactionDashboard() {
               )}
             </Panel>
 
-            <div ref={detailTableRef} className="xl:col-span-2 scroll-mt-6">
-              <Panel
-                title="Détail des réponses"
-                subtitle={`${detailRows.length.toLocaleString("fr-FR")} ${detailRows.length === 1 ? "ligne" : "lignes"}${detailFilter ? " correspondant au graphique sélectionné" : ""}`}
+          </section>
+          {detailFilter ? (
+            <div
+              className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-sm sm:p-6"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) setDetailFilter(null);
+              }}
+            >
+              <section
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="chart-details-title"
+                className="flex max-h-[92vh] w-full max-w-7xl flex-col overflow-hidden rounded-3xl border border-white/40 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
               >
-                {detailFilter ? (
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:bg-sky-950/40 dark:text-sky-100">
-                    <p>
-                      Filtre : {detailFilter.title} — <strong>{detailFilter.value}</strong>
+                <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 bg-gradient-to-r from-sky-50 via-white to-indigo-50 px-5 py-4 dark:border-slate-700 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/40 sm:px-7">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-700 dark:text-sky-300">
+                      Détail du graphique
                     </p>
+                    <h2 id="chart-details-title" className="mt-1 text-xl font-bold text-slate-900 dark:text-white">
+                      {detailFilter.title}
+                    </h2>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-sky-100 px-3 py-1 text-sm font-semibold text-sky-900 dark:bg-sky-900/60 dark:text-sky-100">
+                        {detailFilter.value}
+                      </span>
+                      <span className="text-sm text-slate-500 dark:text-slate-400">
+                        {detailRows.length.toLocaleString("fr-FR")} réponse{detailRows.length === 1 ? "" : "s"}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setDetailFilter(null)}
-                      className="font-semibold underline underline-offset-2"
+                      onClick={() => setShowFullDetails((current) => !current)}
+                      className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-white dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                     >
-                      Effacer le filtre
+                      {showFullDetails ? "Vue simplifiée" : "Afficher les détails complets"}
+                    </button>
+                    <button
+                      ref={detailPopupCloseRef}
+                      type="button"
+                      onClick={() => setDetailFilter(null)}
+                      aria-label="Fermer les détails"
+                      className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-300 text-xl text-slate-600 transition hover:bg-white dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      ×
                     </button>
                   </div>
-                ) : null}
-              <div className="max-h-[420px] overflow-auto">
-                <table className="w-full min-w-[2000px] text-left text-xs">
-                  <thead className="sticky top-0 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                    <tr>
-                      {[
-                        "Nom client",
-                        "Téléphone",
-                        "Date enquête",
-                        "Date de la réclamation",
-                        "Référence reçue (2.1)",
-                        "Direction provinciale",
-                        "Ville",
-                        "Métier",
-                        "Téléopérateur",
-                        "Téléconseiller enquêteur",
-                        "Résultat",
-                        "Traitement / durée",
-                        "Appel / durée",
-                        "Note superviseur",
-                        "Note téléopérateur",
-                        "Motif des tentatives",
-                        "Facilité de contact",
-                        "Qualité de l’accueil",
-                        "Tentatives d’appel",
-                        "Délai prévisionnel",
-                        "Clarté des explications",
-                        "Note globale / 10",
-                        "Résolution de la réclamation",
-                        "Satisfaction du délai",
-                        "Suggestion (5.1)",
-                      ].map((header) => (
-                        <th key={header} className="whitespace-nowrap px-3 py-2 font-semibold">{header}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detailRows.length ? detailRows.slice(0, 500).map((row, index) => (
-                      <tr key={`${row.direction}-${row.metier}-${row.date?.getTime() ?? "sans-date"}-${index}`} className="border-t border-slate-200/80 dark:border-slate-700/80">
-                        <td className="whitespace-nowrap px-3 py-2">{row.name || "—"}</td>
-                        <td className="whitespace-nowrap px-3 py-2">{row.phone || "—"}</td>
-                        <td className="whitespace-nowrap px-3 py-2">{row.date?.toLocaleDateString("fr-FR") ?? "—"}</td>
-                        <td className="whitespace-nowrap px-3 py-2">{row.complaintDate?.toLocaleDateString("fr-FR") ?? "—"}</td>
-                        <td className="px-3 py-2">{row.receivedReference || "—"}</td>
-                        <td className="px-3 py-2">{row.direction || "—"}</td>
-                        <td className="px-3 py-2">{row.city || "—"}</td>
-                        <td className="px-3 py-2">{row.metier || "—"}</td>
-                        <td className="px-3 py-2">{row.operator || "—"}</td>
-                        <td className="px-3 py-2">{row.interviewer || "—"}</td>
-                        <td className="px-3 py-2">{row.result || "—"}</td>
-                        <td className="px-3 py-2">{row.treatmentDuration || "—"}</td>
-                        <td className="px-3 py-2">{row.callDuration || "—"}</td>
-                        <td className="px-3 py-2">{row.supervisorNote || "—"}</td>
-                        <td className="px-3 py-2">{row.operatorNote || "—"}</td>
-                        <td className="px-3 py-2">{row.attemptReason || "—"}</td>
-                        <td className="px-3 py-2">{row.contactEase || "—"}</td>
-                        <td className="px-3 py-2">{row.welcomeQuality || "—"}</td>
-                        <td className="px-3 py-2">{row.attemptCount || "—"}</td>
-                        <td className="px-3 py-2">{row.expectedDelay || "—"}</td>
-                        <td className="px-3 py-2">{row.clarity || "—"}</td>
-                        <td className="px-3 py-2">{row.overallScore || "—"}</td>
-                        <td className="px-3 py-2">{row.resolution || "—"}</td>
-                        <td className="px-3 py-2">{row.delaySatisfaction || "—"}</td>
-                        <td className="px-3 py-2">{row.suggestion || "—"}</td>
-                      </tr>
-                    )) : (
-                      <tr>
-                        <td colSpan={25} className="px-3 py-8 text-center text-slate-500">
-                          Aucune réponse ne correspond à ce filtre.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-                {detailRows.length > 500 ? (
-                  <p className="py-3 text-center text-xs text-slate-500">Affichage limité aux 500 premières lignes.</p>
-                ) : null}
-              </div>
-              </Panel>
+                </header>
+                <div className="min-h-0 flex-1 p-4 sm:p-6">
+                  <div className="h-full max-h-[65vh] overflow-auto rounded-2xl border border-slate-200 dark:border-slate-700">
+                    <table className={`w-full ${compactDetailView ? "min-w-[700px]" : "min-w-[2000px]"} text-left text-xs`}>
+                      <thead className="sticky top-0 z-10 bg-slate-100 text-slate-700 shadow-sm dark:bg-slate-800 dark:text-slate-200">
+                        <tr>
+                          {(compactDetailView
+                            ? ["Nom client", "Téléphone", "Date enquête", "N° réclamation (SIGID)"]
+                            : [
+                              "Nom client",
+                              "Téléphone",
+                              "Date enquête",
+                              "N° réclamation (SIGID)",
+                              "Date de la réclamation",
+                              "Référence reçue (2.1)",
+                              "Direction provinciale",
+                              "Ville",
+                              "Métier",
+                              "Téléopérateur",
+                              "Téléconseiller enquêteur",
+                              "Résultat",
+                              "Traitement / durée",
+                              "Appel / durée",
+                              "Note superviseur",
+                              "Note téléopérateur",
+                              "Motif des tentatives",
+                              "Facilité de contact",
+                              "Qualité de l’accueil",
+                              "Tentatives d’appel",
+                              "Délai prévisionnel",
+                              "Clarté des explications",
+                              "Note globale / 10",
+                              "Résolution de la réclamation",
+                              "Satisfaction du délai",
+                              "Suggestion (5.1)",
+                            ]).map((header) => (
+                            <th key={header} className="whitespace-nowrap px-4 py-3 text-left font-semibold">{header}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {detailRows.length ? detailRows.slice(0, 500).map((row, index) => (
+                          <tr
+                            key={`${row.direction}-${row.metier}-${row.date?.getTime() ?? "sans-date"}-${index}`}
+                            className="border-t border-slate-200/80 even:bg-slate-50/80 dark:border-slate-700/80 dark:even:bg-slate-800/40"
+                          >
+                            {compactDetailView ? (
+                              <>
+                                <td className="whitespace-nowrap px-4 py-3">{row.name || "—"}</td>
+                                <td className="whitespace-nowrap px-4 py-3">{row.phone || "—"}</td>
+                                <td className="whitespace-nowrap px-4 py-3">{row.date?.toLocaleDateString("fr-FR") ?? "—"}</td>
+                                <td className="whitespace-nowrap px-4 py-3">{row.complaintNumber || "—"}</td>
+                              </>
+                            ) : (
+                              <>
+                                <td className="whitespace-nowrap px-4 py-3">{row.name || "—"}</td>
+                                <td className="whitespace-nowrap px-4 py-3">{row.phone || "—"}</td>
+                                <td className="whitespace-nowrap px-4 py-3">{row.date?.toLocaleDateString("fr-FR") ?? "—"}</td>
+                                <td className="whitespace-nowrap px-4 py-3">{row.complaintNumber || "—"}</td>
+                                <td className="whitespace-nowrap px-4 py-3">{row.complaintDate?.toLocaleDateString("fr-FR") ?? "—"}</td>
+                                <td className="px-4 py-3">{row.receivedReference || "—"}</td>
+                                <td className="px-4 py-3">{row.direction || "—"}</td>
+                                <td className="px-4 py-3">{row.city || "—"}</td>
+                                <td className="px-4 py-3">{row.metier || "—"}</td>
+                                <td className="px-4 py-3">{row.operator || "—"}</td>
+                                <td className="px-4 py-3">{row.interviewer || "—"}</td>
+                                <td className="px-4 py-3">{row.result || "—"}</td>
+                                <td className="px-4 py-3">{row.treatmentDuration || "—"}</td>
+                                <td className="px-4 py-3">{row.callDuration || "—"}</td>
+                                <td className="px-4 py-3">{row.supervisorNote || "—"}</td>
+                                <td className="px-4 py-3">{row.operatorNote || "—"}</td>
+                                <td className="px-4 py-3">{row.attemptReason || "—"}</td>
+                                <td className="px-4 py-3">{row.contactEase || "—"}</td>
+                                <td className="px-4 py-3">{row.welcomeQuality || "—"}</td>
+                                <td className="px-4 py-3">{row.attemptCount || "—"}</td>
+                                <td className="px-4 py-3">{row.expectedDelay || "—"}</td>
+                                <td className="px-4 py-3">{row.clarity || "—"}</td>
+                                <td className="px-4 py-3">{row.overallScore || "—"}</td>
+                                <td className="px-4 py-3">{row.resolution || "—"}</td>
+                                <td className="px-4 py-3">{row.delaySatisfaction || "—"}</td>
+                                <td className="px-4 py-3">{row.suggestion || "—"}</td>
+                              </>
+                            )}
+                          </tr>
+                        )) : (
+                          <tr>
+                            <td colSpan={compactDetailView ? 4 : 26} className="px-4 py-12 text-center text-slate-500">
+                              Aucune réponse ne correspond à ce filtre.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                  {detailRows.length > 500 ? (
+                    <p className="pt-3 text-center text-xs text-slate-500">
+                      Affichage limité aux 500 premières lignes.
+                    </p>
+                  ) : null}
+                </div>
+              </section>
             </div>
-          </section>
+          ) : null}
         </>
       ) : (
         <Panel title="Prêt à analyser votre enquête">

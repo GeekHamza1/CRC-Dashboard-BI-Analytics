@@ -5,6 +5,7 @@ export interface SatisfactionRow {
   name: string;
   date: Date | null;
   complaintDate: Date | null;
+  complaintNumber: string;
   receivedReference: string;
   operator: string;
   interviewer: string;
@@ -59,6 +60,10 @@ const FIELD_LABELS: Record<SatisfactionField, string[]> = {
   name: ["header nom", "nom"],
   date: ["date enquete", "date de lenquete", "date"],
   complaintDate: ["date reclamation", "date de la reclamation"],
+  complaintNumber: [
+    "n reclamation sigid",
+    "numero reclamation sigid",
+  ],
   receivedReference: [
     "numero de reclamation",
     "numero reclamation",
@@ -137,6 +142,9 @@ function normalizeHeader(value: unknown): string {
 function fieldForHeader(header: unknown): SatisfactionField | null {
   const normalized = normalizeHeader(header);
   if (!normalized) return null;
+  if (normalized.includes("sigid") && normalized.includes("reclamation")) {
+    return "complaintNumber";
+  }
   if (normalized.includes("date") && normalized.includes("reclamation")) return "complaintDate";
   if (normalized.includes("date") && normalized.includes("enquete")) return "date";
   if (normalized.includes("date") && !normalized.includes("reclamation")) return "date";
@@ -220,6 +228,7 @@ function parseWorkbook(workbook: XLSX.WorkBook): SatisfactionParseResult {
         name: "",
         date: null,
         complaintDate: null,
+        complaintNumber: "",
         receivedReference: "",
         operator: "",
         interviewer: "",
