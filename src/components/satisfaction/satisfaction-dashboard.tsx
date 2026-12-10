@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import * as XLSXStyle from "xlsx-js-style";
 import {
   Bar,
   BarChart,
@@ -307,16 +308,31 @@ export default function SatisfactionDashboard() {
   const [selectedDirection, setSelectedDirection] = useState("Toutes les directions");
   const [selectedMetier, setSelectedMetier] = useState("Tous les métiers");
   const [arabicQuestionnaire, setArabicQuestionnaire] = useState(false);
+  const [visibleRecapQuestions, setVisibleRecapQuestions] = useState<Set<RecapField> | null>(null);
+  const [visibleRecapAnswers, setVisibleRecapAnswers] = useState<Partial<Record<RecapField, Set<string>>>>({});
+  const [recapSelectorOpen, setRecapSelectorOpen] = useState(false);
+  const [recapExportError, setRecapExportError] = useState<string | null>(null);
   const [detailFilter, setDetailFilter] = useState<ChartDetailFilter | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const detailTableRef = useRef<HTMLDivElement>(null);
+  const recapSelectorCloseRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (detailFilter) {
       detailTableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }, [detailFilter]);
+
+  useEffect(() => {
+    if (!recapSelectorOpen) return;
+    recapSelectorCloseRef.current?.focus();
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setRecapSelectorOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [recapSelectorOpen]);
 
   const onFile = async (file?: File) => {
     if (!file) return;
@@ -329,6 +345,8 @@ export default function SatisfactionDashboard() {
       setSheetName(result.sheetName);
       setSelectedDirection("Toutes les directions");
       setSelectedMetier("Tous les métiers");
+      setVisibleRecapQuestions(null);
+      setVisibleRecapAnswers({});
       setDetailFilter(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Impossible de lire ce fichier.");
@@ -384,6 +402,244 @@ export default function SatisfactionDashboard() {
     }),
     [filteredRows],
   );
+  const displayedQuestionRecap = useMemo(
+    () => questionRecap
+      .filter((question) => visibleRecapQuestions === null || visibleRecapQuestions.has(question.field))
+      .map((question) => {
+        const selectedAnswers = visibleRecapAnswers[question.field];
+        const answers = selectedAnswers
+          ? question.answers.filter((answer) => selectedAnswers.has(answer.name))
+          : question.answers;
+        return {
+          ...question,
+          answers,
+          hasAvailableAnswers: question.answers.length > 0,
+          total: answers.reduce((sum, answer) => sum + answer.value, 0),
+        };
+      }),
+    [questionRecap, visibleRecapAnswers, visibleRecapQuestions],
+  );
+  const toggleRecapQuestion = (field: RecapField) => {
+    setVisibleRecapQuestions((current) => {
+      const next = new Set(current ?? RECAP_QUESTIONS.map((question) => question.field));
+      if (next.has(field)) next.delete(field);
+      else next.add(field);
+      return next;
+    });
+  };
+  const toggleRecapAnswer = (field: RecapField, answerName: string) => {
+    const question = questionRecap.find((item) => item.field === field);
+    if (!question) return;
+    setVisibleRecapAnswers((current) => {
+      const selected = new Set(current[field] ?? question.answers.map((answer) => answer.name));
+      if (selected.has(answerName)) selected.delete(answerName);
+      else selected.add(answerName);
+      return { ...current, [field]: selected };
+    });
+  };
+  const exportRecapToExcel = () => {
+    setRecapExportError(null);
+    try {
+      const questionHeader = arabicQuestionnaire ? "السؤال" : "Question";
+      const answerHeader = arabicQuestionnaire ? "الإجابة" : "Réponse";
+      const countHeader = arabicQuestionnaire ? "العدد" : "Nombre";
+      const noAnswer = arabicQuestionnaire ? "لا توجد إجابات" : "Aucune réponse";
+      const totalLabel = arabicQuestionnaire ? "إجمالي الإجابات" : "Total réponses";
+      const recapRows: (string | number)[][] = [];
+
+      displayedQuestionRecap.forEach((question) => {
+        const title = arabicQuestionnaire
+          ? ARABIC_QUESTION_LABELS[question.field]
+          : question.title;
+        if (question.answers.length) {
+          recapRows.push(...question.answers.map((answer) => [title, answer.name, answer.value]));
+          recapRows.push([title, totalLabel, question.total]);
+        } else {
+          recapRows.push([title, noAnswer, 0]);
+        }
+      });
+
+      const workbook = XLSXStyle.utils.book_new();
+      const activeFilters = [
+        selectedDirection === "Toutes les directions" ? null : `Direction: ${selectedDirection}`,
+        selectedMetier === "Tous les métiers" ? null : `Métier: ${selectedMetier}`,
+      ].filter((filter): filter is string => filter !== null);
+      const filterSummary = activeFilters.length ? activeFilters.join(" · ") : "Toutes les directions et tous les métiers";
+      const exportedAt = new Date().toLocaleString("fr-FR");
+
+      const addReportSheet = (
+        sheetName: string,
+        title: string,
+        subtitle: string,
+        headers: string[],
+        dataRows: (string | number)[][],
+        columnWidths: number[],
+      ) => {
+        const worksheet = XLSXStyle.utils.aoa_to_sheet([
+          [title],
+          [subtitle],
+          [],
+          headers,
+          ...dataRows,
+        ]);
+        const lastColumn = XLSXStyle.utils.encode_col(headers.length - 1);
+        worksheet["!merges"] = [
+          { s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } },
+          { s: { r: 1, c: 0 }, e: { r: 1, c: headers.length - 1 } },
+        ];
+        worksheet["!cols"] = columnWidths.map((wch) => ({ wch }));
+        worksheet["!rows"] = [{ hpt: 28 }, { hpt: 24 }, { hpt: 8 }, { hpt: 24 }];
+        worksheet["!autofilter"] = {
+          ref: `A4:${lastColumn}${Math.max(4, dataRows.length + 4)}`,
+        };
+        const tableBorder = {
+          top: { style: "thin", color: { rgb: "CBD5E1" } },
+          bottom: { style: "thin", color: { rgb: "CBD5E1" } },
+          left: { style: "thin", color: { rgb: "CBD5E1" } },
+          right: { style: "thin", color: { rgb: "CBD5E1" } },
+        };
+        const styles = {
+          title: {
+            font: { name: "Aptos Display", sz: 16, bold: true, color: { rgb: "FFFFFF" } },
+            fill: { patternType: "solid", fgColor: { rgb: "0F172A" } },
+            alignment: { horizontal: arabicQuestionnaire && sheetName === "Récapitulatif" ? "right" : "left", vertical: "center" },
+            border: tableBorder,
+          },
+          subtitle: {
+            font: { name: "Aptos", sz: 10, color: { rgb: "334155" } },
+            fill: { patternType: "solid", fgColor: { rgb: "E0F2FE" } },
+            alignment: { horizontal: "left", vertical: "center", wrapText: true },
+            border: tableBorder,
+          },
+          header: {
+            font: { name: "Aptos", sz: 10, bold: true, color: { rgb: "FFFFFF" } },
+            fill: { patternType: "solid", fgColor: { rgb: "0369A1" } },
+            alignment: { horizontal: "center", vertical: "center", wrapText: true },
+            border: tableBorder,
+          },
+          body: {
+            font: { name: "Aptos", sz: 10, color: { rgb: "1E293B" } },
+            fill: { patternType: "solid", fgColor: { rgb: "FFFFFF" } },
+            alignment: { vertical: "top", wrapText: true },
+            border: tableBorder,
+          },
+          alternate: {
+            font: { name: "Aptos", sz: 10, color: { rgb: "1E293B" } },
+            fill: { patternType: "solid", fgColor: { rgb: "F1F5F9" } },
+            alignment: { vertical: "top", wrapText: true },
+            border: tableBorder,
+          },
+          total: {
+            font: { name: "Aptos", sz: 10, bold: true, color: { rgb: "0F172A" } },
+            fill: { patternType: "solid", fgColor: { rgb: "DBEAFE" } },
+            alignment: { vertical: "center", wrapText: true },
+            border: tableBorder,
+          },
+        };
+        for (let rowIndex = 0; rowIndex < dataRows.length + 4; rowIndex += 1) {
+          if (rowIndex === 2) continue;
+          const isTotalRow =
+            sheetName === "Récapitulatif" && dataRows[rowIndex - 4]?.[1] === totalLabel;
+          for (let columnIndex = 0; columnIndex < headers.length; columnIndex += 1) {
+            const address = XLSXStyle.utils.encode_cell({ r: rowIndex, c: columnIndex });
+            const cell = worksheet[address] ?? (worksheet[address] = { t: "s", v: "" });
+            if (rowIndex === 0) cell.s = styles.title;
+            else if (rowIndex === 1) cell.s = styles.subtitle;
+            else if (rowIndex === 3) cell.s = styles.header;
+            else if (isTotalRow) cell.s = styles.total;
+            else cell.s = (rowIndex - 4) % 2 === 0 ? styles.body : styles.alternate;
+          }
+        }
+        XLSXStyle.utils.book_append_sheet(workbook, worksheet, sheetName);
+      };
+
+      addReportSheet(
+        "Récapitulatif",
+        arabicQuestionnaire ? "ملخص الإجابات" : "Récapitulatif des réponses",
+        `${arabicQuestionnaire ? "تم التصدير في" : "Exporté le"} ${exportedAt} · ${filterSummary}`,
+        [questionHeader, answerHeader, countHeader],
+        recapRows,
+        [76, 42, 16],
+      );
+
+      const detailHeaders = [
+        "Nom client",
+        "Téléphone",
+        "Date enquête",
+        "Date de la réclamation",
+        "Référence reçue (2.1)",
+        "Direction provinciale",
+        "Ville",
+        "Métier",
+        "Téléopérateur",
+        "Téléconseiller enquêteur",
+        "Résultat",
+        "Traitement / durée",
+        "Appel / durée",
+        "Temps d’attente",
+        "Attente IVR",
+        "Attente Queue",
+        "Note superviseur",
+        "Note téléopérateur",
+        "Motif des tentatives",
+        "Facilité de contact",
+        "Qualité de l’accueil",
+        "Tentatives d’appel",
+        "Délai prévisionnel",
+        "Clarté des explications",
+        "Suggestion",
+        "Note globale / 10",
+        "Résolution de la réclamation",
+        "Satisfaction du délai",
+      ];
+      const formatDate = (value: Date | null) => value?.toLocaleDateString("fr-FR") ?? "";
+      const detailData = filteredRows.map((row) => [
+        row.name,
+        row.phone,
+        formatDate(row.date),
+        formatDate(row.complaintDate),
+        row.receivedReference,
+        row.direction,
+        row.city,
+        row.metier,
+        row.operator,
+        row.interviewer,
+        row.result,
+        row.treatmentDuration,
+        row.callDuration,
+        row.waitTime,
+        row.waitIvr,
+        row.waitQueue,
+        row.supervisorNote,
+        row.operatorNote,
+        row.attemptReason,
+        row.contactEase,
+        row.welcomeQuality,
+        row.attemptCount,
+        row.expectedDelay,
+        row.clarity,
+        row.suggestion,
+        row.overallScore,
+        row.resolution,
+        row.delaySatisfaction,
+      ]);
+      addReportSheet(
+        "Détails complets",
+        "Détails complets des réponses",
+        `${filteredRows.length.toLocaleString("fr-FR")} réponses · ${exportedAt} · ${filterSummary}`,
+        detailHeaders,
+        detailData,
+        [24, 18, 16, 20, 24, 26, 20, 22, 24, 28, 22, 20, 18, 18, 16, 18, 22, 22, 30, 24, 26, 18, 22, 28, 40, 16, 28, 26],
+      );
+
+      const date = new Date().toISOString().slice(0, 10);
+      XLSXStyle.writeFile(workbook, `recapitulatif-satisfaction-${date}.xlsx`);
+    } catch (reason) {
+      setRecapExportError(
+        reason instanceof Error ? reason.message : "Impossible d’exporter le récapitulatif.",
+      );
+    }
+  };
   const topDirections = useMemo(() => getTopDirections(filteredRows), [filteredRows]);
   const averageScoresByDirection = useMemo(
     () => getAverageScoresByDirection(filteredRows),
@@ -703,6 +959,31 @@ export default function SatisfactionDashboard() {
                 : "Nombre de réponses par choix, avec le total pour chaque question"}
               dir={arabicQuestionnaire ? "rtl" : "ltr"}
             >
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setRecapSelectorOpen(true)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                >
+                  {arabicQuestionnaire
+                    ? "اختيار الأسئلة والإجابات"
+                    : "Choisir les questions et réponses"}
+                </button>
+                <button
+                  type="button"
+                  onClick={exportRecapToExcel}
+                  className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                >
+                  {arabicQuestionnaire
+                    ? "تصدير الملخص والتفاصيل إلى Excel"
+                    : "Exporter le récapitulatif et les détails"}
+                </button>
+              </div>
+              {recapExportError ? (
+                <p role="alert" className="mb-4 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+                  {recapExportError}
+                </p>
+              ) : null}
               <div className="overflow-auto">
                 <table className={`w-full min-w-[700px] text-sm ${arabicQuestionnaire ? "text-right" : "text-left"}`}>
                   <thead className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
@@ -712,7 +993,7 @@ export default function SatisfactionDashboard() {
                       <th className="px-3 py-2 text-right font-semibold">{arabicQuestionnaire ? "العدد" : "Nombre"}</th>
                     </tr>
                   </thead>
-                  {questionRecap.map((question) => (
+                  {displayedQuestionRecap.map((question) => (
                     <tbody key={question.title} className="border-t border-slate-200 dark:border-slate-700">
                       {question.answers.length ? (
                         <>
@@ -752,16 +1033,137 @@ export default function SatisfactionDashboard() {
                               : question.title}
                           </th>
                           <td className="px-3 py-2 text-slate-500">
-                            {arabicQuestionnaire ? "لا توجد إجابات" : "Aucune réponse"}
+                            {question.hasAvailableAnswers
+                              ? (arabicQuestionnaire ? "لم يتم اختيار إجابات" : "Aucun choix sélectionné")
+                              : (arabicQuestionnaire ? "لا توجد إجابات" : "Aucune réponse")}
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums">0</td>
                         </tr>
                       )}
                     </tbody>
                   ))}
+                  {displayedQuestionRecap.length === 0 ? (
+                    <tbody>
+                      <tr>
+                        <td colSpan={3} className="px-3 py-6 text-center text-slate-500">
+                          {arabicQuestionnaire
+                            ? "لم يتم اختيار أي سؤال للعرض."
+                            : "Aucune question sélectionnée pour l’affichage."}
+                        </td>
+                      </tr>
+                    </tbody>
+                  ) : null}
                 </table>
               </div>
             </Panel>
+            {recapSelectorOpen ? (
+              <div
+                className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4"
+                onMouseDown={(event) => {
+                  if (event.target === event.currentTarget) setRecapSelectorOpen(false);
+                }}
+              >
+                <section
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="recap-selector-title"
+                  dir={arabicQuestionnaire ? "rtl" : "ltr"}
+                  className="glass-panel max-h-[85vh] w-full max-w-3xl overflow-hidden p-5 shadow-2xl sm:p-6"
+                >
+                  <div className="mb-4 flex items-start justify-between gap-4">
+                    <div>
+                      <h3 id="recap-selector-title" className="text-lg font-semibold">
+                        {arabicQuestionnaire
+                          ? "اختيار الأسئلة والإجابات المعروضة"
+                          : "Choisir les questions et réponses à afficher"}
+                      </h3>
+                      <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                        {arabicQuestionnaire
+                          ? "حدد الأسئلة والإجابات التي تريد تضمينها في الملخص."
+                          : "Sélectionnez les questions et réponses à inclure dans le récapitulatif."}
+                      </p>
+                    </div>
+                    <button
+                      ref={recapSelectorCloseRef}
+                      type="button"
+                      onClick={() => setRecapSelectorOpen(false)}
+                      aria-label={arabicQuestionnaire ? "إغلاق" : "Fermer"}
+                      className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold dark:border-slate-700"
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <div className="max-h-[calc(85vh-160px)] space-y-4 overflow-y-auto pe-1">
+                    {questionRecap.map((question) => {
+                      const questionVisible =
+                        visibleRecapQuestions === null || visibleRecapQuestions.has(question.field);
+                      const selectedAnswers = visibleRecapAnswers[question.field];
+                      return (
+                        <fieldset
+                          key={question.field}
+                          className="rounded-lg border border-slate-200 p-3 dark:border-slate-700"
+                        >
+                          <legend className="sr-only">
+                            {arabicQuestionnaire
+                              ? ARABIC_QUESTION_LABELS[question.field]
+                              : question.title}
+                          </legend>
+                          <label className="flex items-start gap-2 text-sm font-medium">
+                            <input
+                              type="checkbox"
+                              checked={questionVisible}
+                              onChange={() => toggleRecapQuestion(question.field)}
+                              className="mt-1"
+                            />
+                            <span>
+                              {arabicQuestionnaire
+                                ? ARABIC_QUESTION_LABELS[question.field]
+                                : question.title}
+                            </span>
+                          </label>
+                          {question.answers.length ? (
+                            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 ps-6">
+                              {question.answers.map((answer) => (
+                                <label key={answer.name} className="flex items-center gap-2 text-sm">
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedAnswers
+                                      ? selectedAnswers.has(answer.name)
+                                      : true}
+                                    onChange={() => toggleRecapAnswer(question.field, answer.name)}
+                                    className="mt-0.5"
+                                  />
+                                  <span dir="auto">{answer.name}</span>
+                                </label>
+                              ))}
+                            </div>
+                          ) : null}
+                        </fieldset>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-4 flex flex-wrap justify-between gap-3 border-t border-slate-200 pt-4 dark:border-slate-700">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVisibleRecapQuestions(null);
+                        setVisibleRecapAnswers({});
+                      }}
+                      className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                    >
+                      {arabicQuestionnaire ? "إعادة ضبط الاختيارات" : "Réinitialiser la sélection"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRecapSelectorOpen(false)}
+                      className="rounded-lg bg-sky-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-sky-700"
+                    >
+                      {arabicQuestionnaire ? "تم" : "Terminé"}
+                    </button>
+                  </div>
+                </section>
+              </div>
+            ) : null}
 
             <Panel title="Résultat des enquêtes" subtitle="Répartition des valeurs renseignées">
               {resultCounts.length ? (
