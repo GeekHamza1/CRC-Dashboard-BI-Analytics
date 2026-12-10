@@ -214,33 +214,46 @@ function getTopDirections(rows: SatisfactionRow[]) {
     .slice(0, 7);
 }
 
-function getAverageScoresByDirection(rows: SatisfactionRow[]) {
-  const scores = new Map<string, { sum: number; count: number }>();
-  rows.forEach((row) => {
-    const score = parseScore(row.overallScore);
-    if (score === null) return;
-    const direction = row.direction.trim() || "Non renseignée";
-    const current = scores.get(direction);
-    scores.set(direction, {
-      sum: (current?.sum ?? 0) + score,
-      count: (current?.count ?? 0) + 1,
-    });
-  });
-  return [...scores.entries()]
-    .map(([direction, { sum, count }]) => ({
-      direction,
-      average: Number((sum / count).toFixed(2)),
-      responses: count,
-    }))
-    .sort((a, b) => b.average - a.average);
-}
-
 function StatCard({ title, value, caption }: { title: string; value: string; caption: string }) {
   return (
     <div className="glass-panel p-5">
       <p className="text-sm font-medium text-slate-600 dark:text-slate-400">{title}</p>
       <p className="mt-2 text-3xl font-bold tabular-nums text-slate-900 dark:text-white">{value}</p>
       <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{caption}</p>
+    </div>
+  );
+}
+
+function AverageScoreCard({ score }: { score: number | null }) {
+  const scoreOnFive = score === null ? null : score / 2;
+  const fillPercentage = score === null ? 0 : (score / 10) * 100;
+  const accessibleLabel = score === null
+    ? "Aucune note globale renseignée"
+    : `${(score / 2).toFixed(1)} sur 5 étoiles, moyenne de ${score.toFixed(1)} sur 10`;
+
+  return (
+    <div className="glass-panel p-5">
+      <p className="text-sm font-medium text-slate-600 dark:text-slate-400">Note globale moyenne</p>
+      <p className="mt-2 text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
+        {score === null ? "—" : `${score.toFixed(1)} / 10`}
+      </p>
+      <div className="mt-2 flex items-center gap-2" role="img" aria-label={accessibleLabel}>
+        <span className="relative inline-block whitespace-nowrap text-2xl leading-none tracking-wide" aria-hidden="true">
+          <span className="text-slate-300 dark:text-slate-700">★★★★★</span>
+          <span
+            className="absolute inset-y-0 left-0 overflow-hidden whitespace-nowrap text-amber-400"
+            style={{ width: `${fillPercentage}%` }}
+          >
+            ★★★★★
+          </span>
+        </span>
+        <span className="text-sm font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+          {scoreOnFive === null ? "—" : `${scoreOnFive.toFixed(1)} / 5`}
+        </span>
+      </div>
+      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+        Note sur 10 convertie en notation 5 étoiles
+      </p>
     </div>
   );
 }
@@ -655,10 +668,6 @@ export default function SatisfactionDashboard() {
     }
   };
   const topDirections = useMemo(() => getTopDirections(filteredRows), [filteredRows]);
-  const averageScoresByDirection = useMemo(
-    () => getAverageScoresByDirection(filteredRows),
-    [filteredRows],
-  );
   const operatorsCount = new Set(filteredRows.map((row) => row.operator.trim()).filter(Boolean)).size;
   const ratedResponses = filteredRows.filter((row) =>
     row.contactEase ||
@@ -782,11 +791,7 @@ export default function SatisfactionDashboard() {
         <>
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard title="Réponses analysées" value={filteredRows.length.toLocaleString("fr-FR")} caption="Enregistrements de l’enquête" />
-            <StatCard
-              title="Note globale moyenne"
-              value={averageOverallScore === null ? "—" : `${averageOverallScore.toFixed(1)} / 10`}
-              caption="Sur les notes renseignées"
-            />
+            <AverageScoreCard score={averageOverallScore} />
             <StatCard
               title="Durée moyenne de traitement"
               value={formatDuration(averageTreatmentDuration)}
@@ -917,53 +922,35 @@ export default function SatisfactionDashboard() {
               onSelect={selectChartDetail}
               arabic={arabicQuestionnaire}
             />
-            <Panel
-              title={arabicQuestionnaire
-                ? "4.1 متوسط التقييم حسب المديرية الإقليمية"
-                : "4.1 Note moyenne par direction provinciale"}
-              subtitle={arabicQuestionnaire
-                ? "متوسط التقييم من 10 حسب المديرية الإقليمية"
-                : "Note moyenne sur 10 par direction provinciale"}
-              dir={arabicQuestionnaire ? "rtl" : "ltr"}
-            >
-              {averageScoresByDirection.length ? (
+            <Panel title="Résultat des enquêtes" subtitle="Répartition des valeurs renseignées">
+              {resultCounts.length ? (
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={averageScoresByDirection}
-                      layout="vertical"
-                      margin={{ left: 12, right: 16 }}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.25} />
-                      <XAxis type="number" domain={[0, 10]} tick={{ fontSize: 11 }} />
-                      <YAxis type="category" dataKey="direction" width={140} tick={{ fontSize: 11 }} />
-                      <Tooltip />
-                      <Bar
-                        dataKey="average"
-                        name={arabicQuestionnaire ? "المتوسط / 10" : "Moyenne / 10"}
-                        fill="#0ea5e9"
-                        radius={[0, 8, 8, 0]}
+                    <PieChart>
+                      <Pie
+                        data={resultCounts}
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        outerRadius={100}
+                        label
                         style={{ cursor: "pointer" }}
                         onClick={(entry) => {
-                          const direction = getChartLabel(entry, "direction");
-                          if (direction !== null) {
-                            selectChartDetail(
-                              "direction",
-                              arabicQuestionnaire
-                                ? "متوسط التقييم حسب المديرية الإقليمية"
-                                : "Note moyenne par direction provinciale",
-                              direction,
-                            );
-                          }
+                          const result = getChartLabel(entry, "name");
+                          if (result !== null) selectChartDetail("result", "Résultat des enquêtes", result);
                         }}
-                      />
-                    </BarChart>
+                      >
+                        {resultCounts.map((entry, index) => (
+                          <Cell key={entry.name} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip />
+                    </PieChart>
                   </ResponsiveContainer>
                 </div>
               ) : (
-                <p className="py-12 text-center text-sm text-slate-500">
-                  {arabicQuestionnaire ? "لا توجد تقييمات مسجلة." : "Aucune note renseignée."}
-                </p>
+                <p className="py-12 text-center text-sm text-slate-500">Aucun résultat renseigné.</p>
               )}
             </Panel>
 
@@ -1180,38 +1167,6 @@ export default function SatisfactionDashboard() {
                 </section>
               </div>
             ) : null}
-
-            <Panel title="Résultat des enquêtes" subtitle="Répartition des valeurs renseignées">
-              {resultCounts.length ? (
-                <div className="h-72">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={resultCounts}
-                        dataKey="value"
-                        nameKey="name"
-                        cx="50%"
-                        cy="50%"
-                        outerRadius={100}
-                        label
-                        style={{ cursor: "pointer" }}
-                        onClick={(entry) => {
-                          const result = getChartLabel(entry, "name");
-                          if (result !== null) selectChartDetail("result", "Résultat des enquêtes", result);
-                        }}
-                      >
-                        {resultCounts.map((entry, index) => (
-                          <Cell key={entry.name} fill={CHART_COLORS[index % CHART_COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-              ) : (
-                <p className="py-12 text-center text-sm text-slate-500">Aucun résultat renseigné.</p>
-              )}
-            </Panel>
 
           </section>
           {detailFilter ? (
